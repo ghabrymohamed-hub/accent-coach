@@ -628,6 +628,8 @@ const SAFARI_URL = "https://ghabrymohamed-hub.github.io/accent-coach/";
 let EAR = null, LISTEN = null, LANG_STEP = 0;
 let IN_FRAME = true; try { IN_FRAME = window.self !== window.top; } catch (e) {}
 const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+/* Chrome, Edge, Firefox and in-app browsers on iPhone expose speech recognition but Apple never lets it start */
+const IOS_OTHER = IS_IOS && /CriOS|FxiOS|EdgiOS|OPiOS|GSA\/|Instagram|FBAN|FBAV|LinkedInApp/.test(navigator.userAgent);
 function dictEar(d) {
   let H = null;
   d.onPartial(e => H && H.p((e && e.text) || ""));
@@ -797,7 +799,7 @@ function earNote() {
   if (!CAP.dictReady) return CAP.slow ? `<p class="note">Speech checks are taking a while to start. Listening drills already work.</p>` : "";
   const where = CAP.mode === "claude"
     ? (IS_IOS ? `On iPhone and iPad, Claude pages can’t take dictation. Use the <a href="${SAFARI_URL}">Safari version of this app</a> (${SAFARI_URL.replace("https://", "").replace(/\/$/, "")}), or open this page in Chrome on a computer or in the Claude desktop app.` : "Open this page in Chrome or Edge (Android, Windows or Mac), or in the Claude desktop app.")
-    : (IS_IOS ? "On iPhone, speech recognition only works in Safari itself, not inside other apps or some Home Screen web apps. Open this page in Safari." : "Open this page in Chrome, Edge or Safari.");
+    : (IS_IOS ? "On iPhone, Apple only lets Safari itself use speech recognition, so Chrome, other browsers and in-app browsers can’t check your speaking. Open this page in Safari." : "Open this page in Chrome, Edge or Safari.");
   return `<p class="note"><b>Speaking checks aren’t available in this browser.</b> ${where} Listening drills work everywhere.</p>`;
 }
 function earStatus() {
@@ -1200,7 +1202,7 @@ function initCaps(n) {
     if (!IN_FRAME) {
       CAP.mode = "web";
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (SR) EAR = webEar(SR);
+      if (SR && !IOS_OTHER) EAR = webEar(SR);
       REC.ok = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
     } else CAP.mode = "none";
     CAP.dictReady = true; renderAll();
