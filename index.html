@@ -1,0 +1,1216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Accent Coach</title>
+<meta name="claude:search" content="A pronunciation coach for English learners that runs in the browser on a phone or computer. You say minimal-pair words and short sentences, speech recognition reports which sounds came through, and the app builds listening and speaking drills for the weak ones. A white, dictionary-like layout with a map of English sound contrasts that fills in as you practise. Also called an accent trainer, accent reduction app or minimal pairs practice tool.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1217" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-title" content="Accent Coach">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gentium+Book+Plus:ital,wght@0,400;0,700;1,400&display=swap">
+<style>
+/* VOICE    a calm phonetics tutor: exact, quiet, encouraging
+   IDEA     a pronouncing dictionary: headwords set large, sounds written between slashes
+   PICTURE  the sound map, a chart of English contrasts that fills in as you train
+   COLOUR+TYPE  white paper and ink; carmine marks slips, prussian marks what is solid; Gentium Book Plus for words and IPA, system sans for controls
+   LAYOUT   one phone column, tab bar at the foot, full-screen drills built around one huge word */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e8eaee);--mut:light-dark(#5a6171,#9ba3b2);--line:light-dark(#e1e4ea,#272c36);--soft:light-dark(#f4f6f9,#171b23);--car:light-dark(#c1121f,#ff6b70);--carS:light-dark(#fcebec,#3a1619);--pru:light-dark(#0b4f8a,#7db7f3);--pruS:light-dark(#e7f0f9,#14273b);--on:light-dark(#fff,#0f1217);--serif:"Gentium Book Plus","Charis SIL","Doulos SIL","Noto Serif",Georgia,serif;--sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html.lock{overflow:hidden}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans);overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button,select,input{font:inherit;color:inherit}button{touch-action:manipulation}
+[hidden]{display:none!important}
+.ic{width:22px;height:22px;flex:none}
+:focus-visible{outline:3px solid color-mix(in srgb,var(--pru) 50%,transparent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.6v12.8a1 1 0 0 0 1.53.85l10.2-6.4a1 1 0 0 0 0-1.7L9.53 4.75A1 1 0 0 0 8 5.6Z" fill="currentColor"/></symbol>
+<symbol id="i-mic" viewBox="0 0 24 24"><rect x="8.5" y="2.5" width="7" height="12" rx="3.5" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5M8.5 21.5h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+<symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/></symbol>
+<symbol id="i-rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="currentColor"/></symbol>
+<symbol id="i-map" viewBox="0 0 24 24"><g fill="currentColor"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2" opacity=".5"/><rect x="3" y="13" width="8" height="8" rx="2" opacity=".5"/><rect x="13" y="13" width="8" height="8" rx="2"/></g></symbol>
+<symbol id="i-talk" viewBox="0 0 24 24"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4 3.2V16h-.5A2.5 2.5 0 0 1 4 13.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8.5 9h7M8.5 12h4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9M18 7h2M4 17h4M13 17h7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="15.5" cy="7" r="2.4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10.5" cy="17" r="2.4" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-left" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<style>
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 8px max(16px,env(safe-area-inset-left));background:var(--bg);border-bottom:1px solid var(--line)}
+.mark{display:grid;place-items:center;width:34px;height:34px;padding-bottom:4px;border-radius:10px;background:var(--pru);color:var(--on);font:700 25px/1 var(--serif)}
+.brand{font:700 20px/1 var(--serif)}
+.aim{margin-left:auto;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:none;font-size:13px;font-weight:600;cursor:pointer}
+</style>
+<header class="top">
+  <span class="mark" aria-hidden="true">ə</span><span class="brand">Accent Coach</span>
+  <button class="aim" id="aim" data-act="aim" aria-label="Accent you are aiming for">American English</button>
+</header>
+
+<style>
+main{max-width:760px;margin:0 auto;padding:18px max(16px,env(safe-area-inset-right)) calc(100px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+h1{margin:6px 0 12px;font:700 clamp(28px,7.4vw,40px)/1.08 var(--serif);text-wrap:balance}
+h2{margin:30px 0 8px;font:700 22px/1.2 var(--serif)}
+.kick{margin:0;font-size:13px;font-weight:600;color:var(--mut)}
+.lede{margin:0 0 16px;max-width:62ch;color:var(--mut)}
+.small{font-size:13px}.mut{color:var(--mut)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 18px;border:1px solid var(--line);border-radius:12px;background:var(--bg);font-weight:600;cursor:pointer}
+.btn .ic{width:18px;height:18px}
+.btn.pri{background:var(--pru);border-color:var(--pru);color:var(--on)}
+.btn.wide{width:100%}.btn.sm{min-height:44px;padding:0 14px}
+.btn.on,.btn.danger{background:var(--car);border-color:var(--car);color:var(--on)}
+.link{min-height:44px;padding:0 8px;border:0;background:none;color:var(--mut);font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.note{margin:14px 0 0;padding:12px 14px;border-radius:12px;background:var(--soft)}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0 16px}
+.stats.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.stat{padding:12px;border:1px solid var(--line);border-radius:14px}
+.stat b{display:block;font:700 28px/1.1 var(--serif)}
+.stat span{display:block;margin-top:3px;font-size:13px;line-height:1.3;color:var(--mut)}
+.grp{margin:16px 0 8px;font-size:13px;font-weight:600;color:var(--mut)}
+.map{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+.tile{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-height:112px;padding:10px 10px 16px;border:1px solid var(--line);border-radius:14px;background:var(--bg);text-align:left;cursor:pointer;overflow:hidden}
+.tile .ipa{font:400 24px/1.1 var(--serif);white-space:nowrap}
+.sep{margin:0 .28em;color:var(--mut)}
+.tile .lab{font-size:13px;font-weight:700}.tile .lab em{font-style:normal;font-weight:400;color:var(--mut)}
+.tile .ex{font:italic 15px/1.2 var(--serif);color:var(--mut)}
+.bar{position:absolute;left:0;right:0;bottom:0;height:6px;background:var(--soft)}
+.bar i{display:block;height:100%;background:var(--mut);transition:width .5s}
+.tile.solid{border-color:color-mix(in srgb,var(--pru) 40%,var(--line))}.tile.solid .bar i{background:var(--pru)}
+.tile.weak{border-color:color-mix(in srgb,var(--car) 45%,var(--line));background:var(--carS)}.tile.weak .bar i{background:var(--car)}
+.tile.new{border-style:dashed}.tile.new .ipa{color:var(--mut)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:12px 0 0;padding:0;list-style:none;font-size:13px;color:var(--mut)}
+.legend i{display:inline-block;width:10px;height:10px;margin-right:6px;border-radius:3px;vertical-align:-1px}
+.pats{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.pats button{display:grid;gap:2px;width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);text-align:left;cursor:pointer}
+.pats b{color:var(--car)}
+.pats span{font:italic 16px/1.35 var(--serif);color:var(--mut)}
+.hintL1{margin:12px 0 0;padding:12px 14px;border-radius:12px;background:var(--pruS)}
+.hintL1 span{display:block;font-size:13px;color:var(--mut)}
+.again{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:28px}
+.again span{font-size:13px;color:var(--mut)}
+.lost{display:flex;flex-wrap:wrap;gap:6px;margin:0}
+.lost span{padding:3px 11px;border-radius:999px;background:var(--carS);color:var(--car);font:400 17px/1.4 var(--serif)}
+.chips{display:flex;gap:8px;padding:2px 0 4px;overflow-x:auto;scrollbar-width:none}
+.chip{flex:none;min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:999px;background:var(--bg);font-weight:600;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.scard{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:14px;padding:22px 16px;border:1px solid var(--line);border-radius:18px;text-align:center}
+.resp{margin:0;font:400 22px/1.3 var(--serif);color:var(--mut)}.resp b{color:var(--car)}
+.dot{margin:0 .2em;opacity:.5}
+.ctrls,.row{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+.row.end{justify-content:flex-start;margin-top:26px}
+.score{margin:0;font:700 40px/1 var(--serif)}
+.voice{display:block;width:100%;height:120px;border-radius:12px;background:var(--soft);color:var(--pru);outline-color:var(--mut)}
+.nav{display:flex;align-items:center;justify-content:space-between;margin-top:12px}
+.set{display:grid;gap:6px;padding:16px 0;border-bottom:1px solid var(--line)}
+.set p{margin:0;color:var(--mut)}
+.lbl{font-weight:700}
+.line{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.seg{display:inline-grid;grid-auto-flow:column;width:max-content;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.seg button{min-height:44px;padding:0 18px;border:0;background:none;font-weight:600;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+select{min-height:44px;max-width:100%;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:16px}
+input[type=range]{width:100%;min-height:44px;accent-color:var(--pru)}
+output{margin-left:6px;font-weight:400;color:var(--mut)}
+</style>
+<main>
+  <section id="v-today" aria-label="Today"><h1>Find out what your accent is doing</h1></section>
+  <section id="v-speak" aria-label="Speak" hidden></section>
+  <section id="v-settings" aria-label="Settings" hidden></section>
+</main>
+
+<style>
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:10;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);background:var(--bg);border-top:1px solid var(--line)}
+.tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:58px;border:0;background:none;font-size:13px;font-weight:600;color:var(--mut);cursor:pointer}
+.tabs button[aria-current=page]{color:var(--pru)}
+</style>
+<nav class="tabs" aria-label="Sections">
+  <button data-act="tab" data-v="today" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-map"/></svg>Today</button>
+  <button data-act="tab" data-v="speak"><svg class="ic" aria-hidden="true"><use href="#i-talk"/></svg>Speak</button>
+  <button data-act="tab" data-v="settings"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Settings</button>
+</nav>
+
+<style>
+.flow{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;overflow-y:auto;overscroll-behavior:contain;background:var(--bg)}
+.fbar{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:6px;padding:calc(6px + env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 6px max(6px,env(safe-area-inset-left));background:var(--bg);border-bottom:1px solid var(--line)}
+.iconbtn{display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:12px;background:none;cursor:pointer}
+.ftitle{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prog{flex:1;height:6px;margin:0 6px 0 10px;border-radius:9px;background:var(--soft);overflow:hidden}
+.prog i{display:block;width:0;height:100%;background:var(--pru);transition:width .3s}
+.fbody{display:flex;flex-direction:column;flex:1;width:100%;max-width:640px;margin:0 auto;padding:18px max(18px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}
+.card{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:min(560px,72vh);text-align:center}
+.word{margin:4px 0;font:700 clamp(52px,17vw,88px)/1.05 var(--serif);overflow-wrap:anywhere}
+.word.sm{font-size:clamp(36px,10vw,52px)}
+.sent{margin:4px 0;max-width:26ch;font:400 clamp(24px,6.4vw,31px)/1.35 var(--serif);text-wrap:balance}
+.miss{color:var(--car);text-decoration:underline 2px;text-underline-offset:5px}
+.mic{position:relative;display:grid;place-items:center;width:96px;height:96px;margin-top:14px;border:0;border-radius:50%;background:var(--pru);color:var(--on);cursor:pointer}
+.mic .ic{width:38px;height:38px}
+.mic.on{background:var(--car)}
+.mic.on::after{content:"";position:absolute;inset:-9px;border:3px solid var(--car);border-radius:50%;animation:ring 1.2s ease-out infinite}
+@keyframes ring{from{transform:scale(.9);opacity:.9}to{transform:scale(1.28);opacity:0}}
+.mic:disabled{opacity:.4;cursor:default}
+.hint{min-height:24px;margin:2px 0 0;color:var(--mut)}
+.heard{min-height:30px;margin:0;font:italic 400 22px/1.3 var(--serif)}
+.verdict{display:inline-flex;align-items:center;gap:8px;padding:8px 16px;border-radius:999px;font-weight:700}
+.verdict .ic{width:18px;height:18px}
+.verdict.ok{background:var(--pruS);color:var(--pru)}.verdict.err{background:var(--carS);color:var(--car)}
+.res{display:flex;flex-direction:column;align-items:center;gap:8px}
+.fix{max-width:36ch;margin:4px auto}
+.play{display:grid;place-items:center;width:96px;height:96px;border:0;border-radius:50%;background:var(--pruS);color:var(--pru);cursor:pointer}
+.play .ic{width:40px;height:40px;margin-left:4px}
+.opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;width:100%;margin-top:14px}
+.opt{min-height:92px;border:1.5px solid var(--line);border-radius:16px;background:var(--bg);font:700 clamp(26px,8vw,34px)/1 var(--serif);cursor:pointer}
+.opt.right{border-color:var(--pru);background:var(--pruS);color:var(--pru)}.opt.wrong{border-color:var(--car);background:var(--carS);color:var(--car)}
+.opt:disabled{cursor:default}
+.steps{display:grid;gap:8px;margin:0 0 20px;padding-left:20px}
+.intro .seg{margin:6px 0 22px}
+.tip{margin:12px 0 0;padding:14px 16px;border-radius:14px;background:var(--soft)}
+.ipa.big{display:block;margin-bottom:4px;font:400 36px/1.1 var(--serif);color:var(--pru)}
+.exl{display:grid;gap:4px;margin:0;padding-left:20px}
+.pairs{display:grid;gap:8px}
+.pr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.say{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:52px;padding:0 12px 0 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);font:400 21px/1 var(--serif);cursor:pointer}
+.say .ic{width:18px;height:18px;color:var(--pru)}
+.cta{position:sticky;bottom:0;margin-top:20px;padding:14px 0 8px;background:linear-gradient(transparent,var(--bg) 35%)}
+.deltas{display:grid;gap:6px;margin:0 0 6px;padding:0;list-style:none}
+.deltas li{display:flex;justify-content:space-between;gap:12px;padding:10px 14px;border:1px solid var(--line);border-radius:12px}
+.deltas span{white-space:nowrap;color:var(--mut)}
+#toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));z-index:40;max-width:min(92vw,420px);padding:10px 16px;border-radius:12px;background:var(--ink);color:var(--bg);opacity:0;transform:translate(-50%,16px);transition:.25s;pointer-events:none}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+</style>
+<div class="flow" id="flow" hidden role="dialog" aria-modal="true" aria-labelledby="ftitle">
+  <div class="fbar"><button class="iconbtn" data-act="close" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button><span class="ftitle" id="ftitle"></span><span class="prog" id="prog"><i></i></span></div>
+  <div class="fbody" id="fbody"></div>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+"use strict";
+const $ = (s, r) => (r || document).querySelector(s);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
+const rnd = n => Math.floor(Math.random() * n);
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1), t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
+const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const pct = x => x == null ? "–" : Math.round(x * 100) + "%";
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const ic = (id, cls) => `<svg class="${cls || "ic"}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
+const listJoin = a => a.length < 2 ? (a[0] || "") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
+
+/* ---------- the sounds ---------- */
+const CONTRASTS = [
+{id:"th-s",g:"c",lab:"TH vs S",ipa:["θ","s"],a:"TH",b:"S",
+ pairs:"think|sink, thick|sick, thin|sin, mouth|mouse, path|pass, faith|face, worth|worse, thumb|sum/some",
+ tip:"Rest the tip of your tongue lightly between your teeth and blow: you should feel cool air on it. For S the tongue stays tucked behind the teeth.",
+ fa:"The TH slipped into an S. Push the tongue tip out between your teeth and keep it there while you blow.",
+ fb:"That S sounded like TH. Keep the tongue behind your teeth."},
+{id:"th-t",g:"c",lab:"TH vs T",ipa:["θ","t"],a:"TH",b:"T",
+ pairs:"three|tree, thank|tank, thought|taught/taut, both|boat, tenth|tent, thin|tin, theme|team, thigh|tie/thai",
+ tip:"TH is a hiss you can stretch (thhhree) with the tongue between your teeth. T is a quick tap on the ridge behind the teeth that stops the air.",
+ fa:"The TH came out as a T. Don’t tap: let the air flow over the tongue between your teeth.",
+ fb:"That T sounded like TH. Tap the ridge behind your top teeth and stop the air."},
+{id:"dh",g:"c",lab:"Soft TH",ipa:["ð","d"],a:"soft TH",b:"D",
+ pairs:"they|day, then|den, those|doze, though|dough/doe, there/their|dare, breathe|breed, worthy|wordy",
+ tip:"Same tongue position as in “think”, but with your voice on: you should feel a buzz on the tongue. Keep it soft, never a hard D or a Z.",
+ fa:"The TH came out hard, like a D. Put the tongue between your teeth and let it buzz.",
+ fb:"That D sounded like TH. Tap behind your teeth instead of showing the tongue."},
+{id:"h",g:"c",lab:"H",ipa:["h","∅"],a:"H",b:"no H",da:"H gets dropped",db:"An extra H appears",
+ pairs:"hold|old, hair/hare|air/heir, heat|eat, hate|eight, heart/hart|art, hill|ill, harm|arm, hall/haul|all",
+ tip:"H is pure breath. Open your mouth for the vowel and sigh out, as if fogging a mirror: h-old. It is silent only in a handful of words such as hour, honest, honour and heir.",
+ fa:"The H disappeared. Breathe out audibly just before the vowel: h-old.",
+ fb:"An H crept in. Start this word straight on the vowel, with no breath first."},
+{id:"p-b",g:"c",lab:"P vs B",ipa:["p","b"],a:"P",b:"B",
+ pairs:"pack|back, pin|bin, pig|big, park|bark, pull|bull, peach|beach/beech, pear/pair|bear/bare, cap|cab",
+ tip:"P has no voice and a puff of air: hold your palm in front of your mouth and “pack” should push air onto it, “back” should not. B is voiced from the start.",
+ fa:"The P came out as a B. Keep your voice off and release a strong puff of air.",
+ fb:"That B sounded like P. Let your voice buzz from the start, with no puff."},
+{id:"f-v",g:"c",lab:"F vs V",ipa:["f","v"],a:"F",b:"V",
+ pairs:"fan|van, fine|vine, few|view, fast|vast, ferry|very, safe|save, leaf|leave, proof|prove",
+ tip:"Top teeth rest on your lower lip for both. F is only air; V adds voice, so touch your throat and feel it buzz on “vvvan”. Keep the buzz at the end of “save” and “leave”.",
+ fa:"The F picked up voice and became a V. Just air for F, no buzz.",
+ fb:"The V lost its voice and became an F. Hum through it: vvv."},
+{id:"v-w",g:"c",lab:"V vs W",ipa:["v","w"],a:"V",b:"W",
+ pairs:"vest|west, vine|wine/whine, vet|wet/whet, verse|worse, vow|wow, viper|wiper, vent|went",
+ tip:"V: top teeth touch the lower lip. W: no teeth at all; round your lips as if blowing out a candle, then open into the vowel. Check in a mirror: no teeth on “west”.",
+ fa:"The V came out as a W. Let your top teeth touch the lower lip.",
+ fb:"The W came out as a V. Keep your teeth away and start from rounded lips: oo-est."},
+{id:"b-v",g:"c",lab:"B vs V",ipa:["b","v"],a:"B",b:"V",
+ pairs:"berry/bury|very, best|vest, ban|van, bet|vet, boat|vote, curb/kerb|curve, bent|vent",
+ tip:"B closes both lips. V never closes them: top teeth on the lower lip and the air keeps flowing. You can hold “vvv”; you can’t hold a B.",
+ fa:"The B came out as a V. Close both lips fully, then release.",
+ fb:"The V came out as a B. Don’t close your lips: teeth on the lower lip, and keep buzzing."},
+{id:"ch-sh",g:"c",lab:"CH vs SH",ipa:["tʃ","ʃ"],a:"CH",b:"SH",
+ pairs:"chair|share, chip|ship, cheap|sheep, watch|wash, catch|cash/cache, match|mash, chop|shop, chin|shin",
+ tip:"CH starts like a T: the tongue touches the ridge behind your top teeth, stops the air, then releases into SH (t+sh). SH flows with no stop at all.",
+ fa:"The CH came out as SH. Start with the tongue touching the ridge, like a T: t-shair.",
+ fb:"The SH came out as CH. Don’t stop the air first; let it flow: shhh-are."},
+{id:"ng",g:"c",lab:"NG vs N",ipa:["ŋ","n"],a:"NG",b:"N",
+ pairs:"wing|win, sing|sin, thing|thin, bang|ban, rang|ran, king|kin, tongue|ton, sung|sun/son",
+ tip:"For NG the back of the tongue rises to the soft palate, as for G, and the sound goes out through your nose. For N only the tip touches, behind the top teeth. Don’t add a G: “sing”, not “sin-g”.",
+ fa:"The NG came out as N. Lift the back of the tongue, not the tip.",
+ fb:"The N came out as NG. Touch the tongue tip behind your top teeth."},
+{id:"r-l",g:"c",lab:"R vs L",ipa:["r","l"],a:"R",b:"L",
+ pairs:"right/write|light, rock|lock, road|load, fry|fly, pray/prey|play, grass|glass, correct|collect, arrive|alive",
+ tip:"L: the tongue tip touches the ridge behind your top teeth. R: the tip touches nothing; pull it back a little (or bunch the tongue) and round the lips slightly. No tap, no roll.",
+ fa:"The R sounded like L. Keep the tongue tip off the roof of your mouth.",
+ fb:"The L sounded like R. Touch the ridge behind your top teeth with the tip."},
+{id:"s-sh",g:"c",lab:"S vs SH",ipa:["s","ʃ"],a:"S",b:"SH",
+ pairs:"sip|ship, sell|shell, sort|short, save|shave, sock|shock, same|shame, sign|shine, sue|shoe/shoo",
+ tip:"S: lips spread, tongue tip near the teeth, a thin sharp hiss. SH: lips pushed forward and rounded, tongue a little further back, a wide soft hush.",
+ fa:"The S sounded like SH. Spread your lips and make the hiss thin.",
+ fb:"The SH sounded like S. Round and push your lips forward: shhh."},
+{id:"j-y",g:"c",lab:"J vs Y",ipa:["dʒ","j"],a:"J",b:"Y",
+ pairs:"jet|yet, jam|yam, joke|yolk/yoke, jeer|year, jot|yacht",
+ tip:"J starts with contact: the tongue presses the ridge behind the teeth, then releases with voice (d+zh). Y has no contact at all; it is a quick glide, like a very short “ee”.",
+ fa:"The J came out as Y. Start with the tongue touching the ridge: d-jet.",
+ fb:"The Y came out as J. No contact: glide in from a quick “ee”, ee-et."},
+{id:"voicing",g:"c",lab:"Final Z",ipa:["z","s"],a:"Z ending",b:"S ending",da:"A final Z turns into S",db:"A final S turns into Z",
+ pairs:"prize|price, eyes|ice, rise|rice, plays|place, peas|peace/piece, lose|loose, raise|race, his|hiss",
+ tip:"Before a buzzing ending, English vowels get longer: “priiize” against “price”. Stretch the vowel and let the final Z hum instead of snapping into an S.",
+ fa:"The ending lost its buzz. Lengthen the vowel and finish on a hum: priiize.",
+ fb:"That ending buzzed. Keep the vowel short and finish with a crisp hiss."},
+{id:"ih-ee",g:"v",lab:"i vs ee",ipa:{uk:["ɪ","iː"],us:["ɪ","i"]},a:"the short i in “ship”",b:"the long ee in “sheep”",
+ pairs:"ship|sheep, sit|seat, fill|feel, bit|beat/beet, still|steal/steel, rich|reach, hit|heat, fit|feet/feat",
+ tip:"The ee in “sheep” is long and tense: smile, tongue high. The i in “ship” is short and relaxed: drop the jaw slightly and let the tongue sit lower. It is a different sound, not just a shorter ee.",
+ fa:"The short i stretched into ee. Relax, shorten it and drop the jaw a little: ship.",
+ fb:"The ee was too short. Smile and hold it: sheeep."},
+{id:"ae-e",g:"v",lab:"a vs e",ipa:{uk:["æ","e"],us:["æ","ɛ"]},a:"the a in “bad”",b:"the e in “bed”",
+ pairs:"bad|bed, man|men, sat|set, had|head, pan|pen, sad|said, bag|beg, land|lend",
+ tip:"For the a in “bad”, open your jaw wide and spread your lips, with the tongue lying low. For “bed” the jaw is only half open.",
+ fa:"The a came out as e. Drop your jaw further: two fingers between your teeth for “bad”.",
+ fb:"The e came out as a. Close the jaw halfway: bed."},
+{id:"ae-uh",g:"v",lab:"a vs u",ipa:["æ","ʌ"],a:"the a in “cat”",b:"the u in “cut”",
+ pairs:"cat|cut, bag|bug, match|much, ran|run, cap|cup, hat|hut, fan|fun, track|truck",
+ tip:"The u in “cut” is short, central and relaxed, like a surprised “uh!”. The a in “cat” is wide and pushed forward. Many languages have one a sound between them; English needs both.",
+ fa:"The a drifted toward u. Spread your lips and open wide: cat.",
+ fb:"The u drifted toward a. Relax and keep it central, a quick “uh”: cut."},
+{id:"er-or",g:"v",lab:"er vs or",ipa:{uk:["ɜː","ɔː"],us:["ɝ","ɔ"]},a:"the er in “work”",b:"the or in “walk”",
+ pairs:"work|walk, word|ward, firm|form, shirt|short, bird|board/bored, burn|born/borne, turn|torn",
+ tip:"The er in “work” and “bird” is made in the middle of the mouth with relaxed lips, never rounded (in American English, bunch the tongue for the R). The or in “walk” and “born” has rounded lips and sits further back.",
+ fa:"The er rounded into or. Keep your lips relaxed and neutral: wurk.",
+ fb:"The or flattened into er. Round your lips and open the jaw: wawk."},
+{id:"lot-goat",g:"v",lab:"o vs oh",ipa:{uk:["ɒ","əʊ"],us:["ɑ","oʊ"]},a:"the o in “not”",b:"the o in “note”",
+ pairs:"not/knot|note, cost|coast, got|goat, rob|robe, cot|coat, sock|soak, hop|hope, clock|cloak",
+ tip:"The o in “note” glides, finishing with the lips rounding toward “oo” (American: oh-oo; British: uh-oo). The o in “not” is one short, open sound with no glide; in American English it is an open “ah”.",
+ fa:"The short o glided into “oh”. Keep it one short, open sound: not.",
+ fb:"The “oh” didn’t glide. Round your lips as you finish: no-oot."},
+{id:"u-oo",g:"v",lab:"u vs oo",ipa:{uk:["ʊ","uː"],us:["ʊ","u"]},a:"the u in “full”",b:"the oo in “fool”",
+ pairs:"full|fool, pull|pool, look|luke, stood|stewed",
+ tip:"The oo in “fool” is long, with lips tightly rounded and pushed forward. The u in “full” is short and loose, with the lips only slightly rounded.",
+ fa:"The short u stretched into oo. Relax your lips and keep it short: full.",
+ fb:"The oo was too short. Round your lips hard and hold it: fooool."},
+{id:"ei-e",g:"v",lab:"ay vs e",ipa:{uk:["eɪ","e"],us:["eɪ","ɛ"]},a:"the a in “late”",b:"the e in “let”",
+ pairs:"late|let, pain|pen, wait/weight|wet, sale/sail|sell, taste|test, main/mane|men, gate|get, date|debt",
+ tip:"The a in “late” glides: start at “e” and slide up toward “ee” (le-eet). The e in “let” is short and steady, with no slide.",
+ fa:"The “ay” lost its glide. Slide up at the end: la-eet.",
+ fb:"The e glided into “ay”. Keep it short and steady: let."}
+];
+for (const c of CONTRASTS) c.P = c.pairs.split(",").map(p => p.trim().split("|").map(s => s.split("/").map(w => w.trim())));
+const BY = Object.fromEntries(CONTRASTS.map(c => [c.id, c]));
+const CHECK_IDS = ["th-s","th-t","dh","h","p-b","f-v","v-w","ch-sh","ng","r-l","ih-ee","ae-e","ae-uh","er-or"];
+/* a third word the listener may hear instead: [heard, pattern, how to fix it] */
+const FX = {
+ thf: ["TH comes out as F", "Your lower lip touched your teeth, so the TH became an F. Keep the lips away and put the tongue tip between your teeth."],
+ tht: ["TH comes out as T", "The TH came out as a T. Don’t tap: let the air flow over the tongue between your teeth."],
+ ths: ["TH comes out as S", "The TH slipped into an S. Push the tongue tip out between your teeth and keep it there while you blow."],
+ dhz: ["Soft TH comes out as Z", "The TH came out as a Z. Put the tongue between your teeth and let it buzz there."],
+ vb: ["V comes out as B", "The V came out as a B. Don’t close your lips: top teeth on the lower lip, and keep buzzing."],
+ vf: ["V comes out as F", "The V lost its voice and became an F. Hum through it: vvv."],
+ wv: ["W comes out as V", "The W came out as a V. Keep your teeth away and start from rounded lips: oo-est."]
+};
+const ALTS = {three: [["free", ...FX.thf]], thin: [["fin", ...FX.thf], ["tin", ...FX.tht], ["sin", ...FX.ths]], thought: [["fought", ...FX.thf]], then: [["zen", ...FX.dhz]], breathe: [["breeze", ...FX.dhz]], thing: [["sing", ...FX.ths]], very: [["berry", ...FX.vb], ["bury", ...FX.vb]], van: [["ban", ...FX.vb]], vest: [["best", ...FX.vb]], vet: [["bet", ...FX.vb]], vine: [["fine", ...FX.vf]], west: [["vest", ...FX.wv]]};
+const CHECK_SENT = [
+ "I think those three reports are worth a second look.",
+ "Have you heard how hard he worked on the whole plan?",
+ "We moved the valuable files from the van to the office.",
+ "She chose a cheap seat near the window to watch the ship leave.",
+ "The bad weather cut the match short, but the fans had fun."
+];
+const LIB = {
+ work: [
+  "Thank you all for joining; let’s go through the third-quarter figures.",
+  "Our solvency ratio remains well above the regulatory threshold.",
+  "The actuarial function has reviewed the technical provisions.",
+  "We cede almost the whole portfolio to highly rated reinsurers.",
+  "I’d like to walk you through the three-year capital plan.",
+  "Growth in gross written premium came mainly from two large risks.",
+  "Could you send me the worksheets by Thursday afternoon?",
+  "Before we approve this, we should think about our risk appetite.",
+  "The thirteenth of the month is the filing deadline.",
+  "Let me share my screen and highlight the key assumptions.",
+  "We have a healthy margin, but the trend is worth watching.",
+  "I’ll follow up with the auditors and come back to you next week.",
+  "This is a one-off item; it shouldn’t affect the underlying result.",
+  "There are three things I’d like you to take away from this.",
+  "Happy to take any questions at this point."
+ ],
+ everyday: [
+  "Would you like to grab a coffee later this afternoon?",
+  "I usually walk to work when the weather is good.",
+  "Sorry, I didn’t catch that. Could you say it again?",
+  "We’re thinking of heading to the hills this weekend.",
+  "The restaurant was full, so we went somewhere else.",
+  "I’ve lived here for three years and I still love it.",
+  "Could you recommend a good place for dinner nearby?",
+  "My brother and his wife are visiting us this summer.",
+  "This bag is heavier than it looks.",
+  "Which way is the train station from here?"
+ ],
+ tricky: [
+  {w:"actuarial", r:"ak·choo·AIR·ee·ul"},
+  {w:"solvency", r:{us:"SAHL·vun·see", uk:"SOL·vun·see"}},
+  {w:"reinsurance", r:{us:"ree·in·SHUR·unss", uk:"ree·in·SHOR·unss"}},
+  {w:"premium", r:"PREE·mee·um"},
+  {w:"liability", r:"ly·uh·BIL·uh·tee"},
+  {w:"hierarchy", r:{us:"HIGH·uh·rar·kee", uk:"HIGH·uh·rah·kee"}},
+  {w:"comparable", r:"KOM·pruh·bl"},
+  {w:"determine", r:"dih·TUR·min"},
+  {w:"development", r:"dih·VEL·up·mint"},
+  {w:"analysis", r:"uh·NAL·uh·sis"},
+  {w:"statistically", r:"stuh·TIS·tik·lee"},
+  {w:"methodology", r:{us:"meth·uh·DAHL·uh·jee", uk:"meth·uh·DOL·uh·jee"}},
+  {w:"particularly", r:{us:"per·TIK·yuh·ler·lee", uk:"puh·TIK·yuh·luh·lee"}},
+  {w:"thoroughly", r:{us:"THUR·oh·lee", uk:"THUH·ruh·lee"}},
+  {w:"authority", r:{us:"uh·THOR·uh·tee", uk:"aw·THOR·uh·tee"}},
+  {w:"colleague", r:{us:"KAH·leeg", uk:"KOL·eeg"}},
+  {w:"schedule", r:{us:"SKEJ·ool", uk:"SHED·yool"}},
+  {w:"economy", r:{us:"ih·KAH·nuh·mee", uk:"ih·KON·uh·mee"}},
+  {w:"photography", r:{us:"fuh·TAH·gruh·fee", uk:"fuh·TOG·ruh·fee"}},
+  {w:"months", r:"munths"},
+  {w:"twelfth", r:"twelfth"},
+  {w:"thirteen", r:"thur·TEEN"},
+  {w:"thirty", r:{us:"THUR·dee", uk:"THUR·tee"}},
+  {w:"growth", r:"grohth"},
+  {w:"worth", r:"wurth"}
+ ]
+};
+/* first-language hints: ">" = the first sound of the pair heard as the second, "<" the reverse */
+const L1 = [
+ ["French", {"h":3, "th-s":2, "dh":2, "ih-ee":1, "ch-sh>":1, "ae-uh":1, "u-oo":1}],
+ ["Arabic", {"p-b>":3, "f-v<":3, "ih-ee":1, "ae-e":1, "lot-goat":1, "ch-sh>":1}],
+ ["Spanish", {"b-v<":3, "j-y":2, "ih-ee":2, "s-sh":1, "ch-sh<":1, "ae-uh":1}],
+ ["German", {"v-w<":3, "voicing>":3, "th-s":2, "ae-e":2}],
+ ["Russian", {"v-w<":2, "voicing>":2, "th-s":1, "th-t":1, "ih-ee":2}],
+ ["Japanese", {"r-l":3, "b-v<":2, "ae-uh":2, "th-s":1, "er-or":1}],
+ ["Korean", {"r-l":2, "b-v<":2, "p-b":1, "th-s":1, "ih-ee":1}],
+ ["Mandarin Chinese", {"ng":2, "v-w":2, "ae-e":2, "th-s":1, "r-l":1, "ih-ee":1}],
+ ["Hindi or another Indian language", {"v-w":3, "th-t":2, "dh":1}],
+ ["Italian", {"th-t":2, "h":2, "ih-ee":2, "ae-uh":1}],
+ ["Portuguese", {"h":1, "ih-ee":2, "th-t":1, "th-s":1, "ae-e":1}],
+ ["Turkish", {"v-w":2, "th-t":2, "ae-e":1}],
+ ["Dutch", {"voicing>":2, "v-w":2, "ae-e":2, "th-s":1}]
+];
+
+/* ---------- turning what was heard into comparable words ---------- */
+const ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ");
+const TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+function n2w(n) {
+  n = Math.floor(n);
+  if (n < 20) return ONES[n];
+  if (n < 100) return TENS[Math.floor(n / 10)] + (n % 10 ? " " + ONES[n % 10] : "");
+  if (n < 1000) return ONES[Math.floor(n / 100)] + " hundred" + (n % 100 ? " " + n2w(n % 100) : "");
+  for (const [v, w] of [[1e9, "billion"], [1e6, "million"], [1e3, "thousand"]]) if (n >= v) return n2w(n / v) + " " + w + (n % v ? " " + n2w(n % v) : "");
+  return String(n);
+}
+const ORD = {one: "first", two: "second", three: "third", five: "fifth", eight: "eighth", nine: "ninth", twelve: "twelfth"};
+function ordinal(n) { const w = n2w(n).split(" "), l = w.pop(); w.push(ORD[l] || (l.endsWith("y") ? l.slice(0, -1) + "ieth" : l + "th")); return w.join(" "); }
+const SPELL = {colour: "color", colours: "colors", favourite: "favorite", honour: "honor", labour: "labor", behaviour: "behavior", neighbour: "neighbor", harbour: "harbor", centre: "center", theatre: "theater", metre: "meter", programme: "program", grey: "gray", travelled: "traveled", cancelled: "canceled", modelling: "modeling", judgement: "judgment", licence: "license", defence: "defense", catalogue: "catalog", kerb: "curb", okay: "ok"};
+const HOMO = {their: "there", too: "to", two: "to", four: "for", fore: "for", no: "know", knew: "new", here: "hear", write: "right", rite: "right", sea: "see", son: "sun", won: "one", hole: "whole", whether: "weather", witch: "which", wood: "would", weak: "week", our: "hour", ate: "eight", by: "buy", bye: "buy", eye: "i", aloud: "allowed", weigh: "way", meet: "meat", piece: "peace", plane: "plain", rode: "road", rowed: "road", sail: "sale", wait: "weight", wear: "where", made: "maid"};
+const canon = t => HOMO[t] || t;
+const CUR = {"€": "euros", "$": "dollars", "£": "pounds"}, MULT = {bn: "billion", m: "million", k: "thousand"};
+function normalize(s) {
+  s = String(s || "").toLowerCase().replace(/[’‘`´]/g, "'").replace(/&/g, " and ");
+  s = s.replace(/\bq([1-4])\b/g, (m, d) => ordinal(+d) + " quarter");
+  s = s.replace(/([€$£])\s?(\d[\d,]*(?:\.\d+)?)\s?(billion|million|thousand|bn|m|k)?\b/g, (m, c, num, mu) => num + " " + (mu ? (MULT[mu] || mu) + " " : "") + CUR[c]);
+  s = s.replace(/(\d[\d,]*(?:\.\d+)?)\s?%/g, "$1 percent");
+  s = s.replace(/\b(\d+)(st|nd|rd|th)\b/g, (m, d) => ordinal(+d));
+  s = s.replace(/\d{1,3}(?:,\d{3})+/g, m => m.replace(/,/g, ""));
+  s = s.replace(/\b(\d+)\.(\d+)\b/g, (m, a, b) => n2w(+a) + " point " + b.split("").map(d => ONES[+d]).join(" "));
+  s = s.replace(/\b\d+\b/g, d => d.length > 9 ? d : n2w(+d));
+  s = s.replace(/\bwon't\b/g, "will not").replace(/\bcan't\b/g, "can not").replace(/\bcannot\b/g, "can not").replace(/n't\b/g, " not")
+       .replace(/'re\b/g, " are").replace(/'ve\b/g, " have").replace(/'ll\b/g, " will").replace(/'m\b/g, " am").replace(/'d\b/g, " would")
+       .replace(/\blet's\b/g, "let us").replace(/\b(it|that|there|here|what|who|he|she|where|how)'s\b/g, "$1 is");
+  s = s.replace(/[^a-z0-9'\s]/g, " ").replace(/'/g, "");
+  return s.split(/\s+/).filter(Boolean).map(w => SPELL[w] || w.replace(/([a-z]{2})is(e|ed|es|ing|ation|ations)$/, "$1iz$2").replace(/([a-z])ys(e|ed|es|ing)$/, "$1yz$2")).join(" ");
+}
+
+/* ---------- saved progress ---------- */
+const LS = "accent-coach-v1";
+const DEF = () => ({v: 1, target: "us", voice: "", rate: 0.9, sv: "device", stats: {}, ear: {}, checks: [], sessions: [], best: {}, updated: 0});
+function migrate(d) {
+  const x = Object.assign(DEF(), d && typeof d === "object" ? d : {});
+  for (const k of ["stats", "ear", "best"]) if (!x[k] || typeof x[k] !== "object" || Array.isArray(x[k])) x[k] = {};
+  for (const k of ["checks", "sessions"]) if (!Array.isArray(x[k])) x[k] = [];
+  if (x.target !== "uk") x.target = "us";
+  x.rate = clamp(+x.rate || 0.9, 0.6, 1.1);
+  return x;
+}
+function loadLocal() { try { const r = localStorage.getItem(LS); return r ? JSON.parse(r) : null; } catch (e) { return null; } }
+function keepLocal() { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} }
+let S = migrate(loadLocal());
+const SYNC = {state: "local", ref: null, busy: false, again: false, t: 0};
+function save() { S.updated = Date.now(); keepLocal(); if (SYNC.ref) { clearTimeout(SYNC.t); SYNC.t = setTimeout(() => { SYNC.t = 0; push(); }, 4000); } }
+function flush() { if (SYNC.ref && SYNC.t) { clearTimeout(SYNC.t); SYNC.t = 0; push(); } }
+async function push() {
+  if (!SYNC.ref) return;
+  if (SYNC.busy) { SYNC.again = true; return; }
+  SYNC.busy = true;
+  try { await SYNC.ref.set(JSON.parse(JSON.stringify(S))); } catch (e) {}
+  SYNC.busy = false;
+  if (SYNC.again) { SYNC.again = false; push(); }
+}
+async function connectDb(cl) {
+  SYNC.state = "connecting";
+  try {
+    const both = await Promise.all([cl.use("db"), cl.use("user")]), db = both[0], user = both[1];
+    const id = db && user ? await user.id() : null;
+    if (!id) { SYNC.state = "local"; renderSettings(); return; }
+    const ref = db.collection("data/users/" + id).doc("accent-coach");
+    const snap = await Promise.race([ref.get(), sleep(10000).then(() => { throw new Error("timeout"); })]);
+    if (snap && snap.exists) {
+      const d = snap.data() || {};
+      SYNC.ref = ref; SYNC.state = "synced";
+      if ((d.updated || 0) >= (S.updated || 0)) { S = migrate(JSON.parse(JSON.stringify(d))); keepLocal(); renderAll(); return; }
+      push();
+    } else if (snap && !(snap.metadata && snap.metadata.fromCache)) {
+      SYNC.ref = ref; SYNC.state = "synced";
+      if (S.updated) push();
+    } else SYNC.state = "local";
+  } catch (e) { SYNC.state = "local"; }
+  renderSettings();
+}
+
+/* ---------- what the data says ---------- */
+const DECAY = 0.9;
+const ST = {solid: "Solid", shaky: "Getting there", weak: "Needs work", new: "Not tested yet"};
+function rec(cid, ok, w, dir, heard, word, note) {
+  w = w == null ? 1 : w;
+  const s = S.stats[cid] || (S.stats[cid] = {a: 0, b: 0, n: 0, ab: 0, ba: 0, t: 0, ex: []});
+  if (!Array.isArray(s.ex)) s.ex = [];
+  s.a = (+s.a || 0) * DECAY + (ok ? w : 0); s.b = (+s.b || 0) * DECAY + (ok ? 0 : w);
+  s.n = (s.n || 0) + 1; s.t = Date.now();
+  if (!ok && dir === "ab") s.ab = (s.ab || 0) + 1;
+  if (!ok && dir === "ba") s.ba = (s.ba || 0) + 1;
+  if (!ok && dir === "alt" && note) { if (!s.alts || typeof s.alts !== "object") s.alts = {}; s.alts[note] = (s.alts[note] || 0) + 1; }
+  if (!ok && heard && word) { s.ex.unshift([word, heard]); if (s.ex.length > 6) s.ex.length = 6; }
+}
+function recEar(cid, ok) { const e = S.ear[cid] || (S.ear[cid] = {a: 0, b: 0}); e.a = e.a * DECAY + (ok ? 1 : 0); e.b = e.b * DECAY + (ok ? 0 : 1); }
+function mastery(cid) { const s = S.stats[cid]; return s && s.a + s.b > 0 ? (s.a + 0.5) / (s.a + s.b + 1) : null; }
+function status(cid) { const s = S.stats[cid]; if (!s || s.a + s.b < 0.9) return "new"; const m = mastery(cid); return m >= 0.75 ? "solid" : m < 0.45 ? "weak" : "shaky"; }
+function weakest(n) { return CONTRASTS.filter(c => { const st = status(c.id); return st === "weak" || st === "shaky"; }).sort((x, y) => mastery(x.id) - mastery(y.id)).slice(0, n); }
+function weakIds(n) { const w = weakest(n).map(c => c.id); return w.length ? w : ["th-s", "ih-ee", "h"].slice(0, n); }
+function present(key) {
+  const dir = key.endsWith(">") ? "ab" : key.endsWith("<") ? "ba" : "", cid = key.replace(/[<>]$/, ""), s = S.stats[cid];
+  if (!s || status(cid) === "new" || mastery(cid) >= 0.6) return false;
+  return dir ? (s[dir] || 0) > 0 : (s.ab || 0) + (s.ba || 0) > 0;
+}
+function l1Hint() {
+  const sc = L1.map(([lang, sig]) => { let v = 0, k = 0; for (const key in sig) if (present(key)) { v += sig[key]; k++; } return {lang, v, k}; })
+    .filter(x => x.v >= 4 && x.k >= 2).sort((a, b) => b.v - a.v);
+  if (!sc.length) return "";
+  const top = sc.filter(x => x.v >= sc[0].v * 0.75).slice(0, 2).map(x => x.lang);
+  return `Patterns like these are typical of English spoken by people whose first language is ${top.join(" or ")}.`;
+}
+function patText(c, dir) { return dir === "ab" ? (c.da || `${cap(c.a)} comes out as ${c.b}`) : dir === "ba" ? (c.db || `${cap(c.b)} comes out as ${c.a}`) : `${c.lab} is hard to make out`; }
+function patterns() {
+  const out = [];
+  for (const c of CONTRASTS) {
+    const s = S.stats[c.id]; if (!s || status(c.id) === "new" || mastery(c.id) >= 0.6) continue;
+    const m = mastery(c.id);
+    const alts = s.alts && typeof s.alts === "object" ? Object.keys(s.alts) : [];
+    if (s.ab) out.push({c, dir: "ab", n: s.ab, m});
+    if (s.ba) out.push({c, dir: "ba", n: s.ba, m});
+    for (const note of alts) out.push({c, dir: "alt", note, n: +s.alts[note] || 1, m});
+    if (!s.ab && !s.ba && !alts.length) out.push({c, dir: "", n: 0, m});
+  }
+  return out.sort((x, y) => x.m - y.m || y.n - x.n);
+}
+function logSession(k, c, l, s) {
+  const now = Date.now(), last = S.sessions[S.sessions.length - 1];
+  if (k === "speak" && last && last.k === "speak" && now - last.t < 9e5) { last.n = (last.n || 1) + 1; last.t = now; return; }
+  S.sessions.push({t: now, k, c, l, s, n: 1});
+  if (S.sessions.length > 80) S.sessions.splice(0, S.sessions.length - 80);
+}
+function daysThisWeek() { const now = Date.now(); return new Set(S.sessions.filter(x => now - x.t < 7 * 864e5).map(x => new Date(x.t).toDateString())).size; }
+function ago(t) {
+  const a = new Date(); a.setHours(0, 0, 0, 0); const b = new Date(t); b.setHours(0, 0, 0, 0);
+  const n = Math.round((a - b) / 864e5);
+  return n <= 0 ? "today" : n === 1 ? "yesterday" : n < 7 ? n + " days ago" : new Date(t).toLocaleDateString(undefined, {day: "numeric", month: "short"});
+}
+
+/* ---------- judging an answer ---------- */
+function wordItem(cid, pi, side) { const pr = BY[cid].P[pi]; return {type: "word", cid, side, word: pr[side][0], forms: pr[side], partner: pr[1 - side][0], pforms: pr[1 - side]}; }
+function judge(it, text) {
+  const toks = normalize(text).split(" ").filter(Boolean);
+  if (!toks.length) return {res: "none", heard: ""};
+  const t = toks.find(x => it.forms.includes(x)), p = toks.find(x => it.pforms.includes(x));
+  if (t && !p) return {res: "ok", heard: t};
+  if (p && !t) return {res: "err", heard: p, dir: it.side === 0 ? "ab" : "ba"};
+  if (!t && !p) { const alt = (ALTS[it.word] || []).find(a => toks.includes(a[0])); if (alt) return {res: "err", heard: alt[0], dir: "alt", note: alt[1], fix: alt[2]}; }
+  return {res: "other", heard: toks.slice(0, 4).join(" ")};
+}
+function scoreSentence(target, heard) {
+  const disp = target.split(/\s+/).filter(Boolean), map = [], tt = [];
+  disp.forEach((w, i) => normalize(w).split(" ").filter(Boolean).forEach(t => { tt.push(canon(t)); map.push(i); }));
+  const ht = normalize(heard).split(" ").filter(Boolean).map(canon), n = tt.length, m = ht.length, dp = [];
+  for (let i = 0; i <= n; i++) dp.push(new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = tt[i] === ht[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const okT = new Array(n).fill(false);
+  for (let i = 0, j = 0; i < n && j < m;) { if (tt[i] === ht[j]) { okT[i] = true; i++; j++; } else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++; }
+  const wordOk = disp.map(() => true), counted = disp.map(() => false);
+  map.forEach((wi, k) => { counted[wi] = true; if (!okT[k]) wordOk[wi] = false; });
+  const total = counted.filter(Boolean).length, good = disp.filter((w, k) => counted[k] && wordOk[k]).length;
+  return {disp, wordOk, counted, good, total, pct: total ? Math.round(100 * good / total) : 0};
+}
+const sentHTML = sc => sc.disp.map((w, k) => sc.counted[k] && !sc.wordOk[k] ? `<span class="miss">${esc(w)}</span>` : esc(w)).join(" ");
+const verdictHTML = (ok, heard) => `<span class="verdict ${ok ? "ok" : "err"}">${ic(ok ? "check" : "x")}Heard “${esc(heard)}”</span>`;
+
+/* ---------- voices ---------- */
+const SS = "speechSynthesis" in window ? window.speechSynthesis : null;
+let VOICES = [], CUR_U = null;
+const BAD_V = /compact|eloquence|novelty|bad news|good news|bells|boing|bubbles|cellos|whisper|zarvox|trinoids|organ|superstar|wobble|jester|albert|fred|junior|kathy|ralph|bahh|grandma|grandpa|rocko|shelley|reed|sandy|flo\b/i;
+function loadVoices() { try { VOICES = SS ? SS.getVoices() : []; } catch (e) { VOICES = []; } }
+const locale = () => S.target === "uk" ? "en-GB" : "en-US";
+function vRank(v) { const n = v.name.toLowerCase(); return (/natural|neural|premium|enhanced|siri/.test(n) ? 4 : 0) + (/google/.test(n) ? 3 : 0) + (/samantha|ava|allison|evan|nathan|zoe|daniel|serena|kate|arthur|martha|oliver|stephanie|jamie/.test(n) ? 1 : 0) + (v.localService ? .5 : 0); }
+function voicesFor(loc) { const L = loc.toLowerCase(); return VOICES.filter(v => (v.lang || "").replace("_", "-").toLowerCase() === L && !BAD_V.test(v.name)).sort((a, b) => vRank(b) - vRank(a)); }
+function pickVoice() { const vs = voicesFor(locale()); return vs.find(v => v.name === S.voice) || vs[0] || VOICES.find(v => /^en/i.test(v.lang || "") && !BAD_V.test(v.name)) || null; }
+function sayDevice(text, rate, v) {
+  return new Promise(res => {
+    let done = false, to = 0;
+    const fin = ok => { if (done) return; done = true; clearTimeout(to); res(ok); };
+    const u = new SpeechSynthesisUtterance(text); CUR_U = u;
+    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = locale();
+    u.rate = rate; u.onend = () => fin(true); u.onerror = () => fin(false);
+    to = setTimeout(() => fin(true), 2500 + text.length * 120 / rate);
+    try { SS.speak(u); } catch (e) { fin(false); }
+  });
+}
+async function sayClaude(text, rate) {
+  try { await CAP.tts.speak(text, {rate: clamp(rate, 0.7, 1.5), language: "en"}); return true; }
+  catch (e) {
+    const c = e && e.code;
+    if (c === "not_granted") { CAP.ttsOff = true; if (S.sv === "claude") { S.sv = "device"; save(); } renderSettings(); toast("Reading aloud is switched off for this page, so the Claude voice is off."); }
+    else if (c === "rate_limited") toast("The Claude voice needs a short break. Try again in a moment.");
+    else if (c === "busy") toast("The microphone is in use. Try again when it stops.");
+    return false;
+  }
+}
+function stopVoice() {
+  try { if (SS && (SS.speaking || SS.pending)) SS.cancel(); } catch (e) {}
+  try { if (CAP.tts && CAP.tts.active && CAP.tts.active()) CAP.tts.stop().catch(() => {}); } catch (e) {}
+}
+function speak(text, o) {
+  o = o || {};
+  stopVoice();
+  if (!LISTEN && !REC.on) audioMode("playback");
+  const rate = o.rate || S.rate, claudeOk = CAP.tts && !CAP.ttsOff;
+  if (!VOICES.length) loadVoices();
+  if (claudeOk && ((o.kind === "sentence" && S.sv === "claude") || !SS || !VOICES.length)) return sayClaude(text, rate);
+  if (!SS) { toast("This browser can’t play speech."); return Promise.resolve(false); }
+  let v = pickVoice();
+  if (o.vary) { const vs = voicesFor(locale()).slice(0, 3); if (vs.length) v = vs[rnd(vs.length)]; }
+  return sayDevice(text, rate, v);
+}
+async function speakSeq(words) { for (const w of words) { const ok = await speak(w, {}); if (!ok) return; await sleep(450); } }
+
+/* ---------- listening to the speaker ---------- */
+const CAP = {mode: "pending", dictReady: false, slow: false, tts: null, ttsOff: false};
+const SAFARI_URL = "https://ghabrymohamed-hub.github.io/accent-coach/";
+let EAR = null, LISTEN = null, LANG_STEP = 0;
+let IN_FRAME = true; try { IN_FRAME = window.self !== window.top; } catch (e) {}
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+function dictEar(d) {
+  let H = null;
+  d.onPartial(e => H && H.p((e && e.text) || ""));
+  d.onFinal(e => H && H.f((e && e.text) || ""));
+  d.onState(e => H && H.s(e && e.state, e && e.reason));
+  return {kind: "dictation", listen(o) {
+    let fin = "", part = "", heardAt = 0, t0 = 0, stopping = false, settled = false, resolve, iv = 0;
+    const p = new Promise(r => { resolve = r; });
+    const done = err => { if (settled) return; settled = true; clearInterval(iv); H = null; resolve({text: (fin.trim() || part.trim()), err: err || null}); };
+    const stop = () => { if (stopping) return; stopping = true; if (o.state) o.state("finishing"); d.stop().then(() => done(), () => done()); };
+    H = {
+      p: t => { if (t) { part = t; heardAt = performance.now(); if (o.partial) o.partial((fin + " " + t).trim()); } },
+      f: t => { fin += t; part = ""; heardAt = performance.now(); if (o.partial) o.partial(fin.trim()); if (o.word && fin.trim()) setTimeout(stop, 200); },
+      s: (st, reason) => {
+        if (st === "listening" && !t0) t0 = performance.now();
+        if (o.state) o.state(st);
+        if (st === "idle") { if (stopping) setTimeout(() => done(), 300); else { stopping = true; setTimeout(() => done(reason && reason !== "stopped" ? reason : null), 80); } }
+      }
+    };
+    iv = setInterval(() => { if (!t0) return; const now = performance.now(); if (heardAt && now - heardAt > o.silence) stop(); else if (now - t0 > o.max) stop(); }, 120);
+    o.ctl.stop = stop;
+    const lang = [S.target === "uk" ? "en-GB" : "en-US", "en", null][LANG_STEP];
+    d.start(lang ? {language: lang} : undefined).catch(e => { const c = (e && e.code) || "upstream_error"; if (c === "unavailable" && LANG_STEP < 2) LANG_STEP++; done(c); });
+    return p;
+  }};
+}
+function webEar(SR) {
+  return {kind: "web", listen(o) {
+    let fin = "", part = "", heardAt = 0, t0 = 0, settled = false, stopping = false, resolve, r = null, iv = 0, startTO = 0;
+    const p = new Promise(res => { resolve = res; });
+    const done = err => { if (settled) return; settled = true; clearInterval(iv); clearTimeout(startTO); try { if (r) r.abort(); } catch (e) {} resolve({text: (fin.trim() || part.trim()), err: err || null}); };
+    const stop = () => { if (stopping) return; stopping = true; if (o.state) o.state("finishing"); try { r.stop(); } catch (e) {} setTimeout(() => done(), 1500); };
+    try { r = new SR(); } catch (e) { setTimeout(() => done("unavailable"), 0); return p; }
+    /* Safari on iPhone misbehaves in continuous mode, so it gets one utterance per tap */
+    r.lang = S.target === "uk" ? "en-GB" : "en-US"; r.interimResults = true; r.continuous = !o.word && !IS_IOS; r.maxAlternatives = 3;
+    startTO = setTimeout(() => { if (!t0) done("start_timeout"); }, 20000);
+    r.onstart = () => { t0 = performance.now(); if (o.state) o.state("listening"); };
+    r.onresult = e => {
+      let f = "", i = "";
+      for (let k = 0; k < e.results.length; k++) { const x = e.results[k]; if (x.isFinal) f += " " + x[0].transcript; else i += " " + x[0].transcript; }
+      fin = f; part = i; heardAt = performance.now();
+      if (o.partial) o.partial((f + " " + i).trim());
+      if (o.word && f.trim()) setTimeout(stop, 150);
+    };
+    r.onerror = e => { const c = e.error; if (c === "no-speech" || c === "aborted") return; done(({"not-allowed": "not_granted", "service-not-allowed": "speech_off", "language-not-supported": "lang", network: "upstream_error"})[c] || c); };
+    r.onend = () => done();
+    iv = setInterval(() => { if (!t0) return; const now = performance.now(); if (heardAt && now - heardAt > o.silence) stop(); else if (now - t0 > o.max) stop(); }, 120);
+    o.ctl.stop = stop;
+    if (o.state) o.state("starting");
+    try { r.start(); } catch (e) { done("upstream_error"); }
+    return p;
+  }};
+}
+function errText(e) {
+  const web = CAP.mode === "web", ios = web && IS_IOS;
+  return ({not_granted: ios ? "Safari blocked the microphone. Tap aA in the address bar, then Website Settings, and allow Microphone. Then tap again." : web ? "The browser blocked the microphone. Allow it in this site’s settings, then tap again." : "The microphone is blocked for this page. Allow dictation in the page’s Permissions menu, then tap again.",
+    speech_off: "Speech recognition is switched off on this device. Turn on Siri and Dictation (Settings → General → Keyboard → Enable Dictation), then tap again.",
+    start_timeout: ios ? "Speech recognition didn’t start. Open the app in Safari itself, not from a Home Screen web app or another app’s browser." : "Speech recognition didn’t start. Tap to try again.",
+    lang: "This device can’t recognise that variety of English. Switch the target accent in Settings.",
+    dismissed: "Tap the mic again and allow the microphone to continue.",
+    unavailable: "Speech checks aren’t available for that language here. Tap again to retry.",
+    rate_limited: "The microphone is busy. Wait a moment and tap again.",
+    no_gesture: "Tap the mic button to start.",
+    hidden: "Listening stopped when the page was hidden. Tap to try again.",
+    viewer_stopped: "Stopped. Tap the mic when you’re ready.",
+    time_limit: "Stopped. Tap the mic when you’re ready.",
+    "audio-capture": "No microphone was found.",
+    upstream_error: "The speech service didn’t answer. Tap to try again."})[e] || "Something went wrong. Tap to try again.";
+}
+/* Safari on iPhone drops playback to the earpiece after the mic has been used unless the audio session is switched back */
+function audioMode(t) { if (CAP.mode !== "web" || !navigator.audioSession) return; try { navigator.audioSession.type = t; } catch (e) {} }
+function listenNow(o) {
+  if (LISTEN) { if (LISTEN.stop) LISTEN.stop(); return; }
+  if (!EAR) { toast(CAP.dictReady ? "Speaking checks aren’t available in this browser." : "Speech checks are still setting up. Try again in a moment."); return; }
+  stopVoice();
+  audioMode("play-and-record");
+  const ctl = {}; LISTEN = ctl;
+  const set = st => {
+    if (o.btn) o.btn.classList.toggle("on", st === "starting" || st === "listening");
+    const msg = {starting: "Opening the microphone…", listening: o.mode === "sent" ? "Listening. Speak at your normal pace." : "Listening. Say it now.", finishing: "Got it…"}[st];
+    if (o.hint && msg) o.hint.textContent = msg;
+  };
+  set("starting");
+  if (o.live) o.live.textContent = "";
+  EAR.listen({word: o.mode !== "sent", silence: o.mode === "sent" ? 1900 : 1100, max: o.mode === "sent" ? 18000 : 6500, ctl, state: set, partial: t => { if (o.live) o.live.textContent = t; }})
+    .then(r => { LISTEN = null; audioMode("playback"); if (o.btn) o.btn.classList.remove("on"); o.after(r); });
+}
+
+/* ---------- recording yourself (standalone pages only) ---------- */
+const REC = {ok: false, on: false, url: "", key: "", frames: null, mr: null, to: 0, audio: null};
+async function recToggle() {
+  if (REC.on) { if (REC.mr && REC.mr.state !== "inactive") REC.mr.stop(); return; }
+  if (LISTEN) return;
+  stopVoice();
+  audioMode("play-and-record");
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({audio: true}); } catch (e) { audioMode("playback"); toast(IS_IOS ? "Safari blocked the microphone. Tap aA, then Website Settings, and allow Microphone." : "The microphone is blocked. Allow it in your browser settings."); return; }
+  const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/aac"].find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || "";
+  let mr; try { mr = mime ? new MediaRecorder(stream, {mimeType: mime}) : new MediaRecorder(stream); } catch (e) { mr = new MediaRecorder(stream); }
+  const chunks = [], key = spKey();
+  mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  mr.onstop = async () => {
+    stream.getTracks().forEach(t => t.stop()); clearTimeout(REC.to); REC.on = false; audioMode("playback");
+    const blob = new Blob(chunks, {type: mr.mimeType || mime || "audio/webm"});
+    if (REC.url) URL.revokeObjectURL(REC.url);
+    REC.url = URL.createObjectURL(blob); REC.key = key; REC.frames = null; renderSpeak();
+    try { REC.frames = await contour(blob); } catch (e) { REC.frames = null; }
+    drawContour();
+  };
+  REC.mr = mr; REC.on = true; mr.start();
+  REC.to = setTimeout(() => { if (mr.state !== "inactive") mr.stop(); }, 15000);
+  renderSpeak();
+}
+function playRec() { if (!REC.url) return; stopVoice(); audioMode("playback"); if (REC.audio) REC.audio.pause(); REC.audio = new Audio(REC.url); REC.audio.play().catch(() => toast("Couldn’t play the recording.")); }
+function clearRec() { if (REC.on && REC.mr && REC.mr.state !== "inactive") REC.mr.stop(); if (REC.url) URL.revokeObjectURL(REC.url); REC.url = ""; REC.key = ""; REC.frames = null; }
+async function contour(blob) {
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+  const ac = new AC();
+  try {
+    const data = await blob.arrayBuffer();
+    const buf = await new Promise((res, rej) => { const q = ac.decodeAudioData(data, res, rej); if (q && q.then) q.then(res, rej); });
+    const x0 = buf.getChannelData(0), f = Math.max(1, Math.round(buf.sampleRate / 8000)), sr = buf.sampleRate / f, n = Math.floor(x0.length / f), x = new Float32Array(n);
+    for (let i = 0; i < n; i++) { let s = 0; for (let j = 0; j < f; j++) s += x0[i * f + j]; x[i] = s / f; }
+    const hop = Math.round(sr * .01), win = Math.round(sr * .04), lo = Math.floor(sr / 400), hi = Math.ceil(sr / 75), fr = [];
+    for (let i = 0; i + win + hi < n; i += hop) { let e = 0; for (let j = 0; j < win; j++) e += x[i + j] * x[i + j]; fr.push({i, e: Math.sqrt(e / win), f0: 0}); }
+    let emax = 1e-6; for (const q of fr) if (q.e > emax) emax = q.e;
+    for (const q of fr) {
+      if (q.e < emax * .12) continue;
+      let best = 0, lag = 0;
+      for (let L = lo; L <= hi; L++) { let s = 0, e1 = 0, e2 = 0; for (let j = 0; j < win; j++) { const a = x[q.i + j], b = x[q.i + j + L]; s += a * b; e1 += a * a; e2 += b * b; } const r = s / Math.sqrt(e1 * e2 + 1e-12); if (r > best) { best = r; lag = L; } }
+      if (best > .55) q.f0 = sr / lag;
+    }
+    return {fr, emax};
+  } finally { try { ac.close(); } catch (e) {} }
+}
+function drawContour() {
+  const cv = $("#voiceCv"); if (!cv) return;
+  const W = cv.clientWidth, H = cv.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const cs = getComputedStyle(cv), pru = cs.color, mut = cs.outlineColor;
+  if (!REC.frames) { g.fillStyle = mut; g.font = "13px system-ui, sans-serif"; g.fillText(REC.on ? "Recording…" : "Analysing…", 12, 22); return; }
+  const fr = REC.frames.fr, N = fr.length; if (N < 3) return;
+  const X = k => 6 + (W - 12) * k / (N - 1);
+  g.beginPath(); g.moveTo(X(0), H);
+  fr.forEach((q, k) => { const db = Math.max(-40, 20 * Math.log10(q.e / REC.frames.emax + 1e-9)); g.lineTo(X(k), H - (db + 40) / 40 * (H - 10)); });
+  g.lineTo(X(N - 1), H); g.closePath(); g.globalAlpha = .22; g.fillStyle = mut; g.fill(); g.globalAlpha = 1;
+  const vf = fr.map(q => q.f0).filter(Boolean).sort((a, b) => a - b); if (!vf.length) return;
+  const med = vf[Math.floor(vf.length / 2)], Y = f0 => H / 2 - clamp(12 * Math.log2(f0 / med), -12, 12) * (H / 2 - 10) / 12;
+  g.strokeStyle = pru; g.fillStyle = pru; g.lineWidth = 2.5; g.lineCap = "round";
+  let prev = -2;
+  fr.forEach((q, k) => { if (!q.f0) return; if (prev === k - 1) { g.beginPath(); g.moveTo(X(k - 1), Y(fr[k - 1].f0)); g.lineTo(X(k), Y(q.f0)); g.stroke(); } else { g.beginPath(); g.arc(X(k), Y(q.f0), 1.6, 0, 7); g.fill(); } prev = k; });
+}
+
+/* ---------- shared pieces ---------- */
+const ipaOf = c => Array.isArray(c.ipa) ? c.ipa : c.ipa[S.target];
+const ipaHTML = c => { const p = ipaOf(c); return esc(p[0]) + `<span class="sep">·</span>` + esc(p[1]); };
+function tileHTML(c) {
+  const st = status(c.id), m = mastery(c.id), pr = c.P[0];
+  return `<button class="tile ${st}" data-act="sound" data-c="${c.id}" aria-label="${esc(c.lab)}: ${ST[st]}"><span class="ipa">${ipaHTML(c)}</span><span class="lab">${esc(c.lab)}${st === "new" ? "" : ` <em>${pct(m)}</em>`}</span><span class="ex">${esc(pr[0][0])} · ${esc(pr[1][0])}</span><span class="bar"><i style="width:${st === "new" ? 0 : Math.round(m * 100)}%"></i></span></button>`;
+}
+const mapHTML = () => `<p class="grp">Consonants</p><div class="map">${CONTRASTS.filter(c => c.g === "c").map(tileHTML).join("")}</div><p class="grp">Vowels</p><div class="map">${CONTRASTS.filter(c => c.g === "v").map(tileHTML).join("")}</div>`;
+const legendHTML = () => `<ul class="legend"><li><i style="background:var(--pru)"></i>Solid</li><li><i style="background:var(--mut)"></i>Getting there</li><li><i style="background:var(--car)"></i>Needs work</li><li><i style="border:1px dashed var(--mut)"></i>Not tested yet</li></ul>`;
+const targetSeg = () => `<div class="seg" role="group" aria-label="Accent to aim for"><button data-act="target" data-t="us" aria-pressed="${S.target === "us"}">American</button><button data-act="target" data-t="uk" aria-pressed="${S.target === "uk"}">British</button></div>`;
+function earNote() {
+  if (EAR) return "";
+  if (!CAP.dictReady) return CAP.slow ? `<p class="note">Speech checks are taking a while to start. Listening drills already work.</p>` : "";
+  const where = CAP.mode === "claude"
+    ? (IS_IOS ? `On iPhone and iPad, Claude pages can’t take dictation. Use the <a href="${SAFARI_URL}">Safari version of this app</a> (${SAFARI_URL.replace("https://", "").replace(/\/$/, "")}), or open this page in Chrome on a computer or in the Claude desktop app.` : "Open this page in Chrome or Edge (Android, Windows or Mac), or in the Claude desktop app.")
+    : (IS_IOS ? "On iPhone, speech recognition only works in Safari itself, not inside other apps or some Home Screen web apps. Open this page in Safari." : "Open this page in Chrome, Edge or Safari.");
+  return `<p class="note"><b>Speaking checks aren’t available in this browser.</b> ${where} Listening drills work everywhere.</p>`;
+}
+function earStatus() {
+  if (EAR && EAR.kind === "dictation") return "Using Claude’s dictation. This page receives only the words you say, never the audio.";
+  if (EAR) return "Using your browser’s speech recognition (Google in Chrome and on Android, Apple on iPhone and Mac).";
+  return CAP.dictReady ? "Speaking checks aren’t available in this browser. " + (CAP.mode === "claude" ? "They work in Chrome or Edge and in the Claude desktop app." : "Try Chrome, Edge or Safari.") : "Setting up…";
+}
+function syncText() {
+  if (CAP.mode === "web" && IS_IOS) return "Saved in Safari on this phone. Safari can clear a site’s saved data if you don’t open it for about a week, so keep practising.";
+  if (CAP.mode !== "claude") return "Saved in this browser on this device.";
+  return ({synced: "Saved privately to your Claude account, so it follows you between phone and computer.", connecting: "Connecting to your Claude account…", local: "Saved in this browser only, because your Claude account couldn’t be reached."})[SYNC.state] || "Saved in this browser.";
+}
+
+/* ---------- Today ---------- */
+function renderToday() {
+  const last = S.checks[S.checks.length - 1], focus = weakest(3);
+  let top;
+  if (!last) {
+    top = `<h1>Find out what your accent is doing</h1>
+<p class="lede">Say 28 short words and 5 sentences. The app checks which English sounds come through clearly, shows the ones that slip, and builds drills for them.</p>
+<button class="btn pri wide" data-act="check">${ic("mic")}Start the 3-minute check</button>`;
+  } else {
+    const tested = CONTRASTS.filter(c => status(c.id) !== "new"), solid = tested.filter(c => status(c.id) === "solid").length;
+    top = `<p class="kick">Today’s focus</p>
+<h1>${focus.length ? esc(listJoin(focus.map(c => c.lab))) : "Every sound you’ve tested is solid"}</h1>
+<div class="stats"><div class="stat"><b>${last.clarity == null ? "–" : last.clarity + "%"}</b><span>of sentence words understood</span></div><div class="stat"><b>${solid}/${tested.length}</b><span>sounds solid</span></div><div class="stat"><b>${daysThisWeek()}</b><span>days practised this week</span></div></div>
+${focus.length ? `<button class="btn pri wide" data-act="daily">${focus.length === 1 ? "Practise this sound" : "Practise these " + (focus.length === 2 ? "two" : "three")}</button>` : `<button class="btn pri wide" data-act="explore">Try a sound you haven’t tested</button>`}`;
+  }
+  const pats = patterns(), hint = l1Hint();
+  $("#v-today").innerHTML = `${top}${earNote()}
+<h2>Your sound map</h2>
+<p class="lede">Each tile is a pair of sounds that English keeps apart. Tap one to hear the difference, see how it’s made and practise it.</p>
+${mapHTML()}${legendHTML()}
+${pats.length ? `<h2>What’s shaping your accent</h2><ul class="pats">${pats.slice(0, 5).map(p => { const ex = (S.stats[p.c.id].ex || []).slice(0, 2).map(x => `${esc(x[0])} → “${esc(x[1])}”`).join(", "); return `<li><button data-act="sound" data-c="${p.c.id}"><b>${esc(p.note || patText(p.c, p.dir))}</b>${ex ? `<span>${ex}</span>` : ""}</button></li>`; }).join("")}</ul>${hint ? `<p class="hintL1">${esc(hint)}<span>A hint from the pattern, not a verdict.</span></p>` : ""}` : ""}
+${last ? `<div class="again"><button class="btn" data-act="check">Retake the accent check</button><span>Last taken ${esc(ago(last.t))}</span></div>` : ""}`;
+}
+
+/* ---------- Speak ---------- */
+const SP = {cat: "work", i: {work: 0, everyday: 0, tricky: 0}, last: null};
+const spItem = () => LIB[SP.cat][SP.i[SP.cat]];
+const spKey = () => SP.cat + ":" + SP.i[SP.cat];
+const spText = () => { const it = spItem(); return typeof it === "string" ? it : it.w; };
+function respell(r) { const s = typeof r === "string" ? r : r[S.target]; return s.split("·").map(p => /^[A-Z]{2,}$/.test(p) ? `<b>${esc(p)}</b>` : esc(p)).join(`<span class="dot">·</span>`); }
+function renderSpeak() {
+  const list = LIB[SP.cat], i = SP.i[SP.cat], it = list[i], key = spKey(), best = S.best[key], tricky = SP.cat === "tricky";
+  const res = SP.last && SP.last.key === key ? SP.last : null, mine = REC.ok && REC.url && REC.key === key;
+  const verdict = res ? (tricky ? (res.pct ? "Clear: the listener got the word." : "The listener didn’t get the word. Hear the model and try again.") : (res.pct >= 90 ? "Clear." : res.pct >= 60 ? "Nearly. The red words didn’t come through." : "Several words didn’t come through. Hear the model and try again.")) : (EAR ? "Tap the mic and say it." : (CAP.dictReady ? "Speaking checks aren’t available in this browser." : "Setting up speech checks…"));
+  $("#v-speak").innerHTML = `<h1>Say it out loud</h1>
+<p class="lede">Hear the model, then say it yourself. Words the listener missed turn red.</p>
+<div class="chips" role="group" aria-label="Practice set">${[["work", "At work"], ["everyday", "Everyday"], ["tricky", "Tricky words"]].map(x => `<button class="chip" data-act="sp-cat" data-k="${x[0]}" aria-pressed="${SP.cat === x[0]}">${x[1]}</button>`).join("")}</div>
+<div class="scard">
+<p class="kick">${tricky ? "Word" : "Sentence"} ${i + 1} of ${list.length}${best != null ? " · best " + best + "%" : ""}</p>
+${tricky ? `<p class="word sm">${esc(it.w)}</p><p class="resp">${respell(it.r)}</p><p class="small mut">Capitals mark the stressed syllable: make it longer, louder and higher.</p>` : `<p class="sent">${res && res.sc ? sentHTML(res.sc) : esc(it)}</p>`}
+<div class="ctrls"><button class="btn sm" data-act="sp-hear">${ic("play")}Hear it</button><button class="btn sm" data-act="sp-slow">${ic("play")}Slowly</button></div>
+<button class="mic" data-act="sp-mic" aria-label="Say it"${EAR ? "" : " disabled"}>${ic("mic")}</button>
+<p class="hint" id="spHint">${esc(verdict)}</p>
+<p class="heard" id="spLive">${res && res.heard ? "“" + esc(res.heard) + "”" : ""}</p>
+${res ? `<p class="score">${res.pct}%</p>` : ""}
+${REC.ok ? `<div class="ctrls"><button class="btn sm${REC.on ? " on" : ""}" data-act="sp-rec">${ic(REC.on ? "stop" : "rec")}${REC.on ? "Stop" : "Record yourself"}</button>${mine ? `<button class="btn sm" data-act="sp-play">${ic("play")}Play yours</button>` : ""}</div>` : ""}
+${mine ? `<canvas class="voice" id="voiceCv" aria-label="Pitch and loudness of your recording"></canvas><p class="small mut">Line: your pitch. Shade: your loudness. Stressed syllables should stand out on both.</p>` : ""}
+</div>
+<div class="nav"><button class="btn sm" data-act="sp-prev" aria-label="Previous">${ic("left")}</button><span class="small mut">${i + 1} / ${list.length}</span><button class="btn sm" data-act="sp-next" aria-label="Next">${ic("right")}</button></div>`;
+  if (mine) requestAnimationFrame(drawContour);
+}
+function spMove(d) { const n = LIB[SP.cat].length; SP.i[SP.cat] = (SP.i[SP.cat] + d + n) % n; SP.last = null; clearRec(); renderSpeak(); }
+function spMic(b) {
+  const key = spKey(), tricky = SP.cat === "tricky";
+  listenNow({btn: b, hint: $("#spHint"), live: $("#spLive"), mode: tricky ? "word" : "sent", after: r => {
+    if (spKey() !== key) return;
+    const h = $("#spHint");
+    if (r.err) { if (r.err !== "stopped" && h) h.textContent = errText(r.err); return; }
+    if (!r.text.trim()) { if (h) h.textContent = "Didn’t hear anything. Tap the mic and try again."; return; }
+    let p, sc = null;
+    if (tricky) { const toks = normalize(r.text).split(" "), want = normalize(spItem().w).split(" "); p = want.every(w => toks.includes(w)) ? 100 : 0; }
+    else { sc = scoreSentence(spItem(), r.text); p = sc.pct; }
+    S.best[key] = Math.max(S.best[key] || 0, p); logSession("speak", [], null, null); save();
+    SP.last = {key, pct: p, sc, heard: r.text}; renderSpeak();
+  }});
+}
+
+/* ---------- Settings ---------- */
+function renderSettings() {
+  const el = $("#v-settings"); if (!el) return;
+  const vs = voicesFor(locale()), cur = pickVoice(), uk = S.target === "uk";
+  el.innerHTML = `<h1>Settings</h1>
+<div class="set"><span class="lbl">Accent to aim for</span><p>Sets the model voice, the speech recogniser and the sound symbols.</p><div>${targetSeg()}</div></div>
+<div class="set"><label class="lbl" for="voiceSel">Model voice</label><p>${vs.length ? `${vs.length} ${uk ? "British" : "American"} English ${vs.length === 1 ? "voice" : "voices"} on this device.` : `No ${uk ? "British" : "American"} English voice found on this device, so the closest English voice is used.`}</p>
+<div class="line"><select id="voiceSel">${vs.length ? vs.map(v => `<option value="${esc(v.name)}"${cur && v.name === cur.name ? " selected" : ""}>${esc(v.name)}</option>`).join("") : `<option value="">Default voice</option>`}</select><button class="btn sm" data-act="test-voice">${ic("play")}Hear it</button></div></div>
+${CAP.tts && !CAP.ttsOff ? `<div class="set"><label class="lbl" for="svSel">Voice for sentences</label><p>The Claude voice sounds more natural, but it is always American.</p><div class="line"><select id="svSel"><option value="device"${S.sv !== "claude" ? " selected" : ""}>Model voice above</option><option value="claude"${S.sv === "claude" ? " selected" : ""}>Claude voice</option></select></div></div>` : ""}
+<div class="set"><label class="lbl" for="rate">Speaking speed <output id="rateOut">${S.rate.toFixed(2)}×</output></label><input type="range" id="rate" min="0.6" max="1.1" step="0.05" value="${S.rate}"></div>
+<div class="set"><span class="lbl">Speech checks</span><p>${esc(earStatus())}</p>${EAR ? `<div class="line"><button class="btn sm" data-act="test-mic">${ic("mic")}Test: say “good morning”</button></div><p class="heard" id="testOut"></p>` : ""}</div>
+${CAP.mode === "web" && IS_IOS ? `<div class="set"><span class="lbl">On iPhone</span><p>Speaking checks use Apple’s speech recognition, which works in Safari itself. If they stop working from a Home Screen icon, open the app in Safari instead (when adding it to the Home Screen, switch off “Open as Web App” if you see that option).</p><p>If it says recognition is switched off, turn on Siri and Dictation in Settings.</p><p>To stop Safari asking for the microphone every time, tap aA in the address bar, then Website Settings, and set Microphone to Allow.</p><p>For a more natural model voice, download an Enhanced or Premium English voice in Settings → Accessibility → Spoken Content → Voices.</p></div>` : ""}
+<div class="set"><span class="lbl">Progress</span><p>${esc(syncText())}</p><div class="line"><button class="btn sm" data-act="reset">Reset progress</button></div></div>
+<div class="set"><span class="lbl">How the scoring works</span><p>The app asks a speech recogniser what it heard. If you mean “sheep” and it hears “ship”, your long ee needs work. It measures how clearly your sounds come across to a listener, not how “native” you sound. Recognisers guess from context, so the single words are the sharpest test and the sentences show overall clarity.</p></div>`;
+}
+
+/* ---------- views and full-screen flows ---------- */
+function show(v) {
+  for (const x of ["today", "speak", "settings"]) $("#v-" + x).hidden = x !== v;
+  document.querySelectorAll(".tabs button").forEach(b => { if (b.dataset.v === v) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+  window.scrollTo(0, 0);
+}
+function renderAll() {
+  renderToday(); renderSpeak(); renderSettings();
+  $("#aim").textContent = S.target === "uk" ? "British English" : "American English";
+  if (RUN && !LISTEN) renderRun();
+}
+let RUN = null;
+function openFlow(title, prog) { $("#flow").hidden = false; $("#ftitle").textContent = title; document.documentElement.classList.add("lock"); setProg(prog); $("#flow").scrollTop = 0; }
+function setProg(f) { const p = $("#prog"); if (f == null) { p.style.visibility = "hidden"; return; } p.style.visibility = ""; p.firstElementChild.style.width = Math.round(clamp(f, 0, 1) * 100) + "%"; }
+function closeFlow() { if (LISTEN && LISTEN.stop) LISTEN.stop(); stopVoice(); RUN = null; $("#flow").hidden = true; $("#fbody").innerHTML = ""; document.documentElement.classList.remove("lock"); renderAll(); }
+function back() {
+  if (RUN && RUN.prev) { if (LISTEN && LISTEN.stop) LISTEN.stop(); stopVoice(); RUN = RUN.prev; $("#ftitle").textContent = RUN.title || ""; renderRun(); $("#flow").scrollTop = 0; }
+  else closeFlow();
+}
+function renderRun() { if (RUN) ({check: renderCheck, results: renderResults, drill: renderDrill, sound: renderSound})[RUN.kind](); }
+
+/* the accent check */
+function startCheck() {
+  const A = [], B = [];
+  for (const id of CHECK_IDS) { const s = rnd(2); A.push(wordItem(id, 0, s)); B.push(wordItem(id, 0, 1 - s)); }
+  RUN = {kind: "check", title: "Accent check", items: shuffle(A).concat(shuffle(B), CHECK_SENT.map(t => ({type: "sent", text: t}))), i: -1, tries: 0, res: [], sent: [], msg: "", verdict: null, shown: null, lock: false};
+  openFlow("Accent check", 0); renderCheck();
+}
+function renderCheck() {
+  const R = RUN, body = $("#fbody");
+  if (R.i < 0) {
+    setProg(0);
+    body.innerHTML = `<div class="intro"><p class="kick">Accent check · about 3 minutes</p>
+<h1>Say each word the way you normally would</h1>
+<ul class="steps"><li>Find a quiet spot and hold the phone about a hand’s width from your mouth.</li><li>Tap the mic, say the word once, and it stops by itself.</li><li>Don’t exaggerate. The point is to catch your everyday accent.</li></ul>
+${CAP.mode === "web" && IS_IOS ? `<p class="note">The first time, Safari asks to use the microphone and speech recognition. Allow both.</p>` : ""}
+<p class="lbl">Aiming for</p>${targetSeg()}
+${EAR ? `<button class="btn pri wide" data-act="ck-go">I’m ready</button>` : earNote() + (CAP.dictReady ? `<p><button class="btn pri wide" data-act="ear-only">Train your ear instead</button></p>` : `<p class="note">Setting up speech checks…</p>`)}</div>`;
+    return;
+  }
+  const it = R.items[R.i], nW = R.items.filter(x => x.type === "word").length, isW = it.type === "word";
+  setProg(R.i / R.items.length);
+  const busy = !!(R.verdict || R.shown);
+  body.innerHTML = `<div class="card" data-say="${esc(isW ? it.word : it.text)}">
+<p class="kick">${isW ? `Word ${R.i + 1} of ${nW}` : `Sentence ${R.i - nW + 1} of ${R.items.length - nW}`}</p>
+${isW ? `<p class="word">${esc(it.word)}</p>` : `<p class="sent">${R.shown ? sentHTML(R.shown.sc) : esc(it.text)}</p>`}
+<button class="mic" data-act="ck-mic" aria-label="Start speaking"${busy ? " disabled" : ""}>${ic("mic")}</button>
+<p class="hint" id="ckHint">${esc(R.msg || (busy ? "" : isW ? "Tap the mic and say the word." : "Tap the mic and read the sentence aloud."))}</p>
+<p class="heard" id="ckLive">${R.shown ? "“" + esc(R.shown.heard) + "”" : ""}</p>
+${R.verdict ? verdictHTML(R.verdict.ok, R.verdict.heard) : ""}
+${R.shown ? `<p class="score">${R.shown.sc.pct}%</p><button class="btn pri" data-act="ck-next">${R.i + 1 < R.items.length ? "Next sentence" : "See my results"}</button>` : `<button class="link" data-act="ck-skip">Skip</button>`}
+</div>`;
+}
+function ckMic(b) {
+  const run = RUN; if (!run || run.lock || run.verdict || run.shown) return;
+  const it = run.items[run.i];
+  listenNow({btn: b, hint: $("#ckHint"), live: $("#ckLive"), mode: it.type === "word" ? "word" : "sent", after: r => { if (RUN === run && run.items[run.i] === it) onCheckResult(it, r); }});
+}
+function onCheckResult(it, r) {
+  const R = RUN;
+  if (r.err) { if (r.err !== "stopped") { R.msg = errText(r.err); renderCheck(); } return; }
+  if (it.type === "word") {
+    const j = judge(it, r.text);
+    if (j.res === "ok" || j.res === "err") {
+      const ok = j.res === "ok";
+      rec(it.cid, ok, 1, j.dir, j.heard, it.word, j.note);
+      R.res.push({cid: it.cid, word: it.word, ok, heard: j.heard, dir: j.dir === "alt" ? "" : j.dir, note: j.note || ""});
+      R.verdict = {ok, heard: j.heard}; R.msg = ""; save(); renderCheck(); ckAdvance(ok ? 900 : 1500);
+    } else if (++R.tries < 2) {
+      R.msg = j.res === "none" ? "Didn’t hear anything. Tap the mic and say it again." : `Heard “${j.heard}”. Say “${it.word}” once more.`; renderCheck();
+    } else {
+      rec(it.cid, false, .5);
+      R.res.push({cid: it.cid, word: it.word, ok: false, heard: j.heard, dir: ""});
+      R.verdict = {ok: false, heard: j.heard || "nothing clear"}; R.msg = ""; save(); renderCheck(); ckAdvance(1500);
+    }
+  } else {
+    if (!r.text.trim()) { R.msg = "Didn’t hear anything. Tap the mic and read it again."; renderCheck(); return; }
+    const sc = scoreSentence(it.text, r.text);
+    R.sent.push({sc}); R.shown = {sc, heard: r.text};
+    R.msg = sc.pct >= 90 ? "Clear." : "The red words didn’t come through.";
+    renderCheck();
+  }
+}
+function ckAdvance(ms) {
+  const run = RUN; if (!run || run.kind !== "check" || run.lock) return;
+  if (LISTEN && LISTEN.stop) LISTEN.stop();
+  run.lock = true;
+  setTimeout(() => {
+    if (RUN !== run) return;
+    run.i++; run.tries = 0; run.msg = ""; run.verdict = null; run.shown = null; run.lock = false;
+    if (run.i >= run.items.length) finishCheck(); else { renderCheck(); $("#flow").scrollTop = 0; }
+  }, ms);
+}
+function finishCheck() {
+  const R = RUN, ok = R.res.filter(x => x.ok).length, n = R.res.length;
+  const good = R.sent.reduce((a, s) => a + s.sc.good, 0), tot = R.sent.reduce((a, s) => a + s.sc.total, 0), lost = [];
+  for (const s of R.sent) s.sc.disp.forEach((w, k) => { if (s.sc.counted[k] && !s.sc.wordOk[k]) { const c = w.replace(/[.,;:!?“”"()]/g, ""); if (c && !lost.includes(c)) lost.push(c); } });
+  const sum = {t: Date.now(), ok, n, clarity: tot ? Math.round(100 * good / tot) : null, miss: R.res.filter(x => !x.ok).map(x => [x.cid, x.word, x.heard || "", x.dir || "", x.note || ""]), lost: lost.slice(0, 14)};
+  S.checks.push(sum); if (S.checks.length > 12) S.checks.splice(0, S.checks.length - 12);
+  logSession("check", CHECK_IDS, null, [ok, n]); save(); flush();
+  RUN = {kind: "results", title: "Your accent profile", sum};
+  $("#ftitle").textContent = RUN.title; renderResults(); $("#flow").scrollTop = 0;
+}
+function renderResults() {
+  const sum = RUN.sum, g = {};
+  setProg(1);
+  for (const m of sum.miss) { const k = m[0] + "|" + m[3] + "|" + (m[4] || ""); (g[k] = g[k] || {cid: m[0], dir: m[3], note: m[4] || "", ex: []}).ex.push([m[1], m[2]]); }
+  const pats = Object.values(g).sort((a, b) => b.ex.length - a.ex.length), labs = [...new Set(pats.map(p => BY[p.cid].lab))], hint = l1Hint();
+  const head = !sum.n ? "No words were recorded this time" : !sum.miss.length ? "Every sound in the check came through clearly" : `Clear on ${sum.ok} of ${sum.n} words. ${listJoin(labs.slice(0, 3))} ${labs.length > 1 ? "need" : "needs"} work`;
+  $("#fbody").innerHTML = `<div class="intro"><p class="kick">Your accent profile</p>
+<h1>${esc(head)}</h1>
+<div class="stats"><div class="stat"><b>${sum.clarity == null ? "–" : sum.clarity + "%"}</b><span>of sentence words understood</span></div><div class="stat"><b>${sum.ok}/${sum.n}</b><span>test words heard as meant</span></div><div class="stat"><b>${labs.length}</b><span>${labs.length === 1 ? "sound" : "sounds"} to work on</span></div></div>
+${pats.length ? `<h2>What’s shaping your accent</h2><ul class="pats">${pats.map(p => `<li><button data-act="sound" data-c="${p.cid}"><b>${esc(p.note || patText(BY[p.cid], p.dir))}</b><span>${p.ex.map(x => `${esc(x[0])} → ${x[1] ? "“" + esc(x[1]) + "”" : "unclear"}`).join(", ")}</span></button></li>`).join("")}</ul>` : ""}
+${hint ? `<p class="hintL1">${esc(hint)}<span>A hint from the pattern, not a verdict.</span></p>` : ""}
+${sum.lost.length ? `<h2>Words the listener missed in sentences</h2><p class="lost">${sum.lost.map(w => `<span>${esc(w)}</span>`).join("")}</p>` : ""}
+<h2>Your sound map</h2>${mapHTML()}${legendHTML()}
+<div class="row end">${labs.length ? `<button class="btn pri" data-act="daily">Start training</button>` : ""}<button class="btn" data-act="close">Done</button></div></div>`;
+}
+
+/* one sound */
+function openSound(cid) {
+  const prev = RUN && !$("#flow").hidden ? RUN : null;
+  if (LISTEN && LISTEN.stop) LISTEN.stop();
+  RUN = {kind: "sound", title: BY[cid].lab, cid, prev};
+  openFlow(BY[cid].lab, null); renderSound();
+}
+function renderSound() {
+  const c = BY[RUN.cid], st = status(c.id), s = S.stats[c.id], e = S.ear[c.id], p = ipaOf(c);
+  const ear = e && e.a + e.b > 0 ? Math.round(100 * (e.a + .5) / (e.a + e.b + 1)) : null;
+  setProg(null);
+  $("#fbody").innerHTML = `<div class="sheet">
+<p class="kick">${ST[st]}${st === "new" ? "" : " · speaking " + pct(mastery(c.id))}${ear == null ? "" : " · listening " + ear + "%"}</p>
+<h1><span class="ipa big">${p[1] === "∅" ? "/h/ or silence" : "/" + esc(p[0]) + "/ and /" + esc(p[1]) + "/"}</span>${esc(c.lab)}</h1>
+<p class="tip">${esc(c.tip)}</p>
+${s && s.ex && s.ex.length ? `<h2>What the listener heard</h2><ul class="exl">${s.ex.slice(0, 4).map(x => `<li>You said <b>${esc(x[0])}</b>, it heard “${esc(x[1])}”</li>`).join("")}</ul>` : ""}
+<h2>Hear the difference</h2>
+<div class="pairs">${c.P.map(pr => `<div class="pr">${[pr[0][0], pr[1][0]].map(w => `<button class="say" data-act="say" data-t="${esc(w)}">${esc(w)}${ic("play")}</button>`).join("")}</div>`).join("")}</div>
+<div class="cta"><button class="btn pri wide" data-act="drill" data-c="${c.id}">Practise this sound</button></div></div>`;
+}
+
+/* drills */
+function startDrill(cids) {
+  cids = cids.filter(id => BY[id]); if (!cids.length) return;
+  if (LISTEN && LISTEN.stop) LISTEN.stop();
+  const mk = n => {
+    const out = []; let last = "";
+    for (let k = 0; k < n; k++) { const c = BY[cids[k % cids.length]]; let it; do { it = wordItem(c.id, rnd(c.P.length), rnd(2)); } while (it.word === last); last = it.word; out.push(it); }
+    return cids.length > 1 ? shuffle(out) : out;
+  };
+  const title = cids.length > 1 ? "Practice" : BY[cids[0]].lab;
+  RUN = {kind: "drill", title, cids, phase: "listen", L: mk(6), Y: mk(cids.length > 1 ? 9 : 8), i: 0, lk: 0, yk: 0, yn: 0, done: null, msg: "", opts: null, played: false, before: Object.fromEntries(cids.map(id => [id, mastery(id)]))};
+  openFlow(title, 0); renderDrill();
+}
+function renderDrill() {
+  const R = RUN, body = $("#fbody"), tot = R.L.length + (EAR ? R.Y.length : 0);
+  if (R.phase === "listen") {
+    const it = R.L[R.i], d = R.done, opts = R.opts || (R.opts = shuffle([it.word, it.partner]));
+    setProg(R.i / tot);
+    body.innerHTML = `<div class="card">
+<p class="kick">Listen ${R.i + 1} of ${R.L.length} · which word is it?</p>
+<button class="play" data-act="dr-play" aria-label="Play the word">${ic("play")}</button>
+<div class="opts">${opts.map(w => `<button class="opt${d ? (w === it.word ? " right" : w === d.picked ? " wrong" : "") : ""}" data-act="dr-pick" data-w="${esc(w)}"${d ? " disabled" : ""}>${esc(w)}</button>`).join("")}</div>
+<p class="hint">${d ? (d.ok ? "Right." : `It was “${esc(it.word)}”. Play it again and listen for the difference.`) : esc(BY[it.cid].lab)}</p>
+${d && !d.ok ? `<button class="btn pri" data-act="dr-next">Next</button>` : ""}
+</div>`;
+    if (!d && !R.played) { R.played = true; const run = R, i = R.i; setTimeout(() => { if (RUN === run && run.i === i && run.phase === "listen") playListen(); }, 350); }
+  } else if (R.phase === "say") {
+    const it = R.Y[R.i], d = R.done, c = BY[it.cid];
+    setProg((R.L.length + R.i) / tot);
+    body.innerHTML = `<div class="card" data-say="${esc(it.word)}">
+<p class="kick">Say ${R.i + 1} of ${R.Y.length} · ${esc(c.lab)}</p>
+<p class="word">${esc(it.word)}</p>
+<button class="btn sm" data-act="dr-hear">${ic("play")}Hear it</button>
+<button class="mic" data-act="dr-mic" aria-label="Start speaking"${d ? " disabled" : ""}>${ic("mic")}</button>
+<p class="hint" id="drHint">${d ? "" : esc(R.msg || "Tap the mic and say it.")}</p>
+<p class="heard" id="drLive"></p>
+${d ? `<div class="res">${verdictHTML(d.ok, d.heard)}${d.ok ? "" : `<p class="fix">${esc(d.fix)}</p><button class="btn sm" data-act="dr-compare">${ic("play")}Compare “${esc(it.word)}” and “${esc(it.partner)}”</button><button class="btn pri" data-act="dr-next">Next</button>`}</div>` : ""}
+</div>`;
+  } else {
+    setProg(1);
+    const said = R.yn ? `${R.yk} of ${R.yn} said clearly` : `${R.lk} of ${R.L.length} heard correctly`;
+    body.innerHTML = `<div class="intro"><p class="kick">Session complete</p>
+<h1>${esc(said)}</h1>
+<div class="stats two"><div class="stat"><b>${R.lk}/${R.L.length}</b><span>words picked out by ear</span></div>${R.yn ? `<div class="stat"><b>${R.yk}/${R.yn}</b><span>words the listener got</span></div>` : ""}</div>
+<h2>Speaking score</h2>
+<ul class="deltas">${R.cids.map(id => `<li><b>${esc(BY[id].lab)}</b><span>${pct(R.before[id])} → ${pct(mastery(id))}</span></li>`).join("")}</ul>
+${earNote()}
+<div class="row end"><button class="btn pri" data-act="dr-again">Practise again</button><button class="btn" data-act="close">Back to today</button></div></div>`;
+  }
+}
+function playListen() { const R = RUN; if (!R || R.kind !== "drill" || R.phase !== "listen") return; speak(R.L[R.i].word, {vary: true}); }
+function drPick(w) { const R = RUN; if (!R || R.done) return; const it = R.L[R.i], ok = w === it.word; recEar(it.cid, ok); if (ok) R.lk++; R.done = {ok, picked: w}; save(); renderDrill(); if (ok) autoNext(800); }
+function drMic(b) {
+  const run = RUN; if (!run || run.done) return;
+  const it = run.Y[run.i];
+  listenNow({btn: b, hint: $("#drHint"), live: $("#drLive"), mode: "word", after: r => { if (RUN === run && run.phase === "say" && run.Y[run.i] === it) onSay(it, r); }});
+}
+function onSay(it, r) {
+  const R = RUN;
+  if (r.err) { if (r.err !== "stopped") { R.msg = errText(r.err); renderDrill(); } return; }
+  const j = judge(it, r.text);
+  if (j.res === "ok" || j.res === "err") {
+    const ok = j.res === "ok", c = BY[it.cid];
+    rec(it.cid, ok, 1, j.dir, j.heard, it.word, j.note); R.yn++; if (ok) R.yk++;
+    R.done = {ok, heard: j.heard, fix: ok ? "" : (j.fix || (it.side === 0 ? c.fa : c.fb))};
+    R.msg = ""; save(); renderDrill(); if (ok) autoNext(1000);
+  } else { R.msg = j.res === "none" ? "Didn’t hear anything. Tap the mic and try again." : `Heard “${j.heard}”, which isn’t either word. Try again.`; renderDrill(); }
+}
+function autoNext(ms) { const run = RUN, i = run.i, ph = run.phase; setTimeout(() => { if (RUN === run && run.i === i && run.phase === ph) drNext(); }, ms); }
+function drNext() {
+  const R = RUN; if (!R || R.kind !== "drill") return;
+  R.done = null; R.msg = ""; R.opts = null; R.played = false; R.i++;
+  if (R.phase === "listen" && R.i >= R.L.length) { R.i = 0; R.phase = EAR ? "say" : "done"; }
+  else if (R.phase === "say" && R.i >= R.Y.length) R.phase = "done";
+  if (R.phase === "done" && !R.logged) { R.logged = true; logSession("drill", R.cids, [R.lk, R.L.length], R.yn ? [R.yk, R.yn] : null); save(); flush(); }
+  renderDrill(); $("#flow").scrollTop = 0;
+}
+
+/* ---------- small helpers ---------- */
+let toastT = 0;
+function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 3400); }
+function resetProgress(b) {
+  if (b.dataset.arm === "1") {
+    const keep = {target: S.target, voice: S.voice, rate: S.rate, sv: S.sv};
+    S = migrate(Object.assign(DEF(), keep)); save(); renderAll(); toast("Progress erased.");
+    return;
+  }
+  b.dataset.arm = "1"; b.textContent = "Tap again to erase all progress"; b.classList.add("danger");
+  setTimeout(() => { if (b.isConnected) { b.dataset.arm = ""; b.textContent = "Reset progress"; b.classList.remove("danger"); } }, 4000);
+}
+function testMic(b) {
+  const out = $("#testOut");
+  listenNow({btn: b, hint: out, live: out, mode: "sent", after: r => { if (out.isConnected) out.textContent = r.err ? errText(r.err) : r.text ? "Heard: “" + r.text + "”" : "Didn’t hear anything."; }});
+}
+
+/* ---------- events ---------- */
+const ACT = {
+  tab: b => show(b.dataset.v),
+  aim: () => show("settings"),
+  check: () => startCheck(),
+  "ck-go": () => { if (RUN && RUN.kind === "check") { RUN.i = 0; renderCheck(); } },
+  "ck-mic": b => ckMic(b),
+  "ck-skip": () => ckAdvance(0),
+  "ck-next": () => ckAdvance(0),
+  "ear-only": () => startDrill(weakIds(3)),
+  daily: () => startDrill(weakIds(3)),
+  explore: () => { const n = CONTRASTS.filter(c => status(c.id) === "new").map(c => c.id); startDrill(n.length ? shuffle(n).slice(0, 2) : weakIds(2)); },
+  sound: b => openSound(b.dataset.c),
+  drill: b => startDrill([b.dataset.c]),
+  close: () => back(),
+  say: b => speak(b.dataset.t, {}),
+  "dr-play": () => playListen(),
+  "dr-pick": b => drPick(b.dataset.w),
+  "dr-next": () => drNext(),
+  "dr-mic": b => drMic(b),
+  "dr-hear": () => { if (RUN && RUN.phase === "say") speak(RUN.Y[RUN.i].word, {}); },
+  "dr-compare": () => { if (RUN && RUN.phase === "say") { const it = RUN.Y[RUN.i]; speakSeq([it.word, it.partner]); } },
+  "dr-again": () => startDrill(RUN.cids),
+  "sp-cat": b => { SP.cat = b.dataset.k; SP.last = null; clearRec(); renderSpeak(); },
+  "sp-prev": () => spMove(-1),
+  "sp-next": () => spMove(1),
+  "sp-hear": () => speak(spText(), {kind: "sentence"}),
+  "sp-slow": () => speak(spText(), {kind: "sentence", rate: Math.max(.6, S.rate - .25)}),
+  "sp-mic": b => spMic(b),
+  "sp-rec": () => recToggle(),
+  "sp-play": () => playRec(),
+  target: b => { if (S.target === b.dataset.t) return; S.target = b.dataset.t; LANG_STEP = 0; save(); renderAll(); },
+  "test-voice": () => speak(S.target === "uk" ? "Good morning. Shall we go through the figures?" : "Good morning. Should we go through the numbers?", {}),
+  "test-mic": b => testMic(b),
+  reset: b => resetProgress(b)
+};
+/* iPhone only plays speech that starts from a tap, so the first ordinary tap unlocks it */
+let UNLOCKED = false;
+const MIC_ACTS = ["ck-mic", "dr-mic", "sp-mic", "test-mic", "sp-rec"];
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-act]");
+  if (!b || b.disabled) return;
+  if (!UNLOCKED && SS && IS_IOS && !MIC_ACTS.includes(b.dataset.act)) { UNLOCKED = true; try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; SS.speak(u); } catch (e2) {} }
+  const f = ACT[b.dataset.act];
+  if (f) { e.preventDefault(); f(b); }
+});
+document.addEventListener("change", e => {
+  const t = e.target;
+  if (t.id === "voiceSel") { S.voice = t.value; save(); speak("This is the voice you will practise with.", {}); }
+  else if (t.id === "svSel") { S.sv = t.value === "claude" ? "claude" : "device"; save(); }
+  else if (t.id === "rate") save();
+});
+document.addEventListener("input", e => { if (e.target.id === "rate") { S.rate = clamp(+e.target.value, .6, 1.1); const o = $("#rateOut"); if (o) o.textContent = S.rate.toFixed(2) + "×"; } });
+window.addEventListener("resize", () => { if ($("#voiceCv")) drawContour(); });
+window.addEventListener("pagehide", flush);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
+
+/* ---------- start ---------- */
+function initCaps(n) {
+  const cl = window.claude;
+  if (cl && typeof cl.use === "function") {
+    CAP.mode = "claude";
+    cl.use("dictation").then(d => { if (d) EAR = dictEar(d); }, () => {}).then(() => { CAP.dictReady = true; renderAll(); });
+    cl.use("tts").then(t => { if (t) { CAP.tts = t; renderSettings(); } }, () => {});
+    connectDb(cl);
+    setTimeout(() => { if (!CAP.dictReady) { CAP.slow = true; renderAll(); } }, 8000);
+  } else if (n < 2) setTimeout(() => initCaps(n + 1), 400);
+  else {
+    if (!IN_FRAME) {
+      CAP.mode = "web";
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (SR) EAR = webEar(SR);
+      REC.ok = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+    } else CAP.mode = "none";
+    CAP.dictReady = true; renderAll();
+  }
+}
+loadVoices();
+if (SS) { const f = () => { loadVoices(); renderSettings(); }; if (SS.addEventListener) SS.addEventListener("voiceschanged", f); else SS.onvoiceschanged = f; }
+renderAll(); show("today");
+initCaps(0);
+})();
+</script>
+</body>
+</html>
