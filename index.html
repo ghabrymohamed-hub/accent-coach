@@ -549,7 +549,14 @@ function ago(t) {
 
 /* ---------- judging an answer ---------- */
 function wordItem(cid, pi, side) { const pr = BY[cid].P[pi]; return {type: "word", cid, side, word: pr[side][0], forms: pr[side], partner: pr[1 - side][0], pforms: pr[1 - side]}; }
-function judge(it, text) {
+/* the recogniser's first guess decides; if it is neither word, its other guesses get a say */
+function judge(it, text, alts) {
+  const r = judge1(it, text);
+  if (r.res === "ok" || r.res === "err" || !alts || !alts.length) return r;
+  for (const a of alts) { const x = judge1(it, a); if (x.res === "ok" || x.res === "err") return x; }
+  return r;
+}
+function judge1(it, text) {
   const toks = normalize(text).split(" ").filter(Boolean);
   if (!toks.length) return {res: "none", heard: ""};
   const t = toks.find(x => it.forms.includes(x)), p = toks.find(x => it.pforms.includes(x));
@@ -577,7 +584,10 @@ const verdictHTML = (ok, heard) => `<span class="verdict ${ok ? "ok" : "err"}">$
 /* ---------- voices ---------- */
 const SS = "speechSynthesis" in window ? window.speechSynthesis : null;
 let VOICES = [], CUR_U = null;
-const BAD_V = /compact|eloquence|novelty|bad news|good news|bells|boing|bubbles|cellos|whisper|zarvox|trinoids|organ|superstar|wobble|jester|albert|fred|junior|kathy|ralph|bahh|grandma|grandpa|rocko|shelley|reed|sandy|flo\b/i;
+/* Apple ships joke and robotic voices (Eddy, Rocko, Zarvox…) next to the real ones: never use them */
+const BAD_V = /^(eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley|albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|kathy|ralph)\b|eloquence|novelty/i;
+/* voices natural enough to vary between in listening drills */
+const GOOD_V = /\b(samantha|ava|allison|susan|tom|evan|nathan|joelle|noelle|zoe|daniel|kate|serena|oliver|stephanie|arthur|martha|jamie)\b|google|premium|enhanced|natural|neural|siri/i;
 function loadVoices() { try { VOICES = SS ? SS.getVoices() : []; } catch (e) { VOICES = []; } }
 const locale = () => S.target === "uk" ? "en-GB" : "en-US";
 function vRank(v) { const n = v.name.toLowerCase(); return (/natural|neural|premium|enhanced|siri/.test(n) ? 4 : 0) + (/google/.test(n) ? 3 : 0) + (/samantha|ava|allison|evan|nathan|zoe|daniel|serena|kate|arthur|martha|oliver|stephanie|jamie/.test(n) ? 1 : 0) + (v.localService ? .5 : 0); }
@@ -611,13 +621,12 @@ function stopVoice() {
 function speak(text, o) {
   o = o || {};
   stopVoice();
-  if (!LISTEN && !REC.on) audioMode("playback");
   const rate = o.rate || S.rate, claudeOk = CAP.tts && !CAP.ttsOff;
   if (!VOICES.length) loadVoices();
   if (claudeOk && ((o.kind === "sentence" && S.sv === "claude") || !SS || !VOICES.length)) return sayClaude(text, rate);
   if (!SS) { toast("This browser can’t play speech."); return Promise.resolve(false); }
   let v = pickVoice();
-  if (o.vary) { const vs = voicesFor(locale()).slice(0, 3); if (vs.length) v = vs[rnd(vs.length)]; }
+  if (o.vary) { const pool = voicesFor(locale()).filter(x => GOOD_V.test(x.name)).slice(0, 3); if (pool.length > 1) v = pool[rnd(pool.length)]; }
   return sayDevice(text, rate, v);
 }
 async function speakSeq(words) { for (const w of words) { const ok = await speak(w, {}); if (!ok) return; await sleep(450); } }
@@ -660,17 +669,19 @@ function webEar(SR) {
   return {kind: "web", listen(o) {
     let fin = "", part = "", heardAt = 0, t0 = 0, settled = false, stopping = false, resolve, r = null, iv = 0, startTO = 0;
     const p = new Promise(res => { resolve = res; });
-    const done = err => { if (settled) return; settled = true; clearInterval(iv); clearTimeout(startTO); try { if (r) r.abort(); } catch (e) {} resolve({text: (fin.trim() || part.trim()), err: err || null}); };
+    let alts = [];
+    const done = err => { if (settled) return; settled = true; clearInterval(iv); clearTimeout(startTO); try { if (r) r.abort(); } catch (e) {} resolve({text: (fin.trim() || part.trim()), alts, err: err || null}); };
     const stop = () => { if (stopping) return; stopping = true; if (o.state) o.state("finishing"); try { r.stop(); } catch (e) {} setTimeout(() => done(), 1500); };
     try { r = new SR(); } catch (e) { setTimeout(() => done("unavailable"), 0); return p; }
     /* Safari on iPhone misbehaves in continuous mode, so it gets one utterance per tap */
-    r.lang = S.target === "uk" ? "en-GB" : "en-US"; r.interimResults = true; r.continuous = !o.word && !IS_IOS; r.maxAlternatives = 3;
+    r.lang = S.target === "uk" ? "en-GB" : "en-US"; r.interimResults = true; r.continuous = !o.word && !IS_IOS; r.maxAlternatives = 5;
     startTO = setTimeout(() => { if (!t0) done("start_timeout"); }, 20000);
-    r.onstart = () => { t0 = performance.now(); if (o.state) o.state("listening"); };
+    /* on iPhone the mic needs a moment after it opens, so "Say it now" waits for it */
+    r.onstart = () => { t0 = performance.now(); setTimeout(() => { if (!settled && !stopping && o.state) o.state("listening"); }, IS_IOS ? 450 : 0); };
     r.onresult = e => {
-      let f = "", i = "";
-      for (let k = 0; k < e.results.length; k++) { const x = e.results[k]; if (x.isFinal) f += " " + x[0].transcript; else i += " " + x[0].transcript; }
-      fin = f; part = i; heardAt = performance.now();
+      let f = "", i = ""; const al = [];
+      for (let k = 0; k < e.results.length; k++) { const x = e.results[k]; if (x.isFinal) f += " " + x[0].transcript; else i += " " + x[0].transcript; for (let a = 1; a < x.length; a++) al.push(x[a].transcript); }
+      fin = f; part = i; alts = al; heardAt = performance.now();
       if (o.partial) o.partial((f + " " + i).trim());
       if (o.word && f.trim()) setTimeout(stop, 150);
     };
@@ -705,7 +716,7 @@ function listenNow(o) {
   if (LISTEN) { if (LISTEN.stop) LISTEN.stop(); return; }
   if (!EAR) { toast(CAP.dictReady ? "Speaking checks aren’t available in this browser." : "Speech checks are still setting up. Try again in a moment."); return; }
   stopVoice();
-  audioMode("play-and-record");
+  audioMode("auto");
   const ctl = {}; LISTEN = ctl;
   const set = st => {
     if (o.btn) o.btn.classList.toggle("on", st === "starting" || st === "listening");
@@ -714,8 +725,8 @@ function listenNow(o) {
   };
   set("starting");
   if (o.live) o.live.textContent = "";
-  EAR.listen({word: o.mode !== "sent", silence: o.mode === "sent" ? 1900 : 1100, max: o.mode === "sent" ? 18000 : 6500, ctl, state: set, partial: t => { if (o.live) o.live.textContent = t; }})
-    .then(r => { LISTEN = null; audioMode("playback"); if (o.btn) o.btn.classList.remove("on"); o.after(r); });
+  EAR.listen({word: o.mode !== "sent", silence: o.mode === "sent" ? 1900 : (CAP.mode === "web" && IS_IOS ? 1500 : 1100), max: o.mode === "sent" ? 18000 : 6500, ctl, state: set, partial: t => { if (o.live) o.live.textContent = t; }})
+    .then(r => { LISTEN = null; if (o.btn) o.btn.classList.remove("on"); o.after(r); });
 }
 
 /* ---------- recording yourself (standalone pages only) ---------- */
@@ -724,15 +735,15 @@ async function recToggle() {
   if (REC.on) { if (REC.mr && REC.mr.state !== "inactive") REC.mr.stop(); return; }
   if (LISTEN) return;
   stopVoice();
-  audioMode("play-and-record");
+  audioMode("auto");
   let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({audio: true}); } catch (e) { audioMode("playback"); toast(IS_IOS ? "Safari blocked the microphone. Tap aA, then Website Settings, and allow Microphone." : "The microphone is blocked. Allow it in your browser settings."); return; }
+  try { stream = await navigator.mediaDevices.getUserMedia({audio: true}); } catch (e) { toast(IS_IOS ? "Safari blocked the microphone. Tap aA, then Website Settings, and allow Microphone." : "The microphone is blocked. Allow it in your browser settings."); return; }
   const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/aac"].find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || "";
   let mr; try { mr = mime ? new MediaRecorder(stream, {mimeType: mime}) : new MediaRecorder(stream); } catch (e) { mr = new MediaRecorder(stream); }
   const chunks = [], key = spKey();
   mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
   mr.onstop = async () => {
-    stream.getTracks().forEach(t => t.stop()); clearTimeout(REC.to); REC.on = false; audioMode("playback");
+    stream.getTracks().forEach(t => t.stop()); clearTimeout(REC.to); REC.on = false;
     const blob = new Blob(chunks, {type: mr.mimeType || mime || "audio/webm"});
     if (REC.url) URL.revokeObjectURL(REC.url);
     REC.url = URL.createObjectURL(blob); REC.key = key; REC.frames = null; renderSpeak();
@@ -930,7 +941,7 @@ function renderCheck() {
     setProg(0);
     body.innerHTML = `<div class="intro"><p class="kick">Accent check · about 3 minutes</p>
 <h1>Say each word the way you normally would</h1>
-<ul class="steps"><li>Find a quiet spot and hold the phone about a hand’s width from your mouth.</li><li>Tap the mic, say the word once, and it stops by itself.</li><li>Don’t exaggerate. The point is to catch your everyday accent.</li></ul>
+<ul class="steps"><li>Find a quiet spot and hold the phone about a hand’s width from your mouth.</li><li>Tap the mic, wait for “Say it now”, then say the word once. It stops by itself.</li><li>If the listener mishears you, you get one “Try again” per word.</li><li>Don’t exaggerate. The point is to catch your everyday accent.</li></ul>
 ${CAP.mode === "web" && IS_IOS ? `<p class="note">The first time, Safari asks to use the microphone and speech recognition. Allow both.</p>` : ""}
 <p class="lbl">Aiming for</p>${targetSeg()}
 ${EAR ? `<button class="btn pri wide" data-act="ck-go">I’m ready</button>` : earNote() + (CAP.dictReady ? `<p><button class="btn pri wide" data-act="ear-only">Train your ear instead</button></p>` : `<p class="note">Setting up speech checks…</p>`)}</div>`;
@@ -946,7 +957,9 @@ ${isW ? `<p class="word">${esc(it.word)}</p>` : `<p class="sent">${R.shown ? sen
 <p class="hint" id="ckHint">${esc(R.msg || (busy ? "" : isW ? "Tap the mic and say the word." : "Tap the mic and read the sentence aloud."))}</p>
 <p class="heard" id="ckLive">${R.shown ? "“" + esc(R.shown.heard) + "”" : ""}</p>
 ${R.verdict ? verdictHTML(R.verdict.ok, R.verdict.heard) : ""}
-${R.shown ? `<p class="score">${R.shown.sc.pct}%</p><button class="btn pri" data-act="ck-next">${R.i + 1 < R.items.length ? "Next sentence" : "See my results"}</button>` : `<button class="link" data-act="ck-skip">Skip</button>`}
+${R.shown ? `<p class="score">${R.shown.sc.pct}%</p><button class="btn pri" data-act="ck-next">${R.i + 1 < R.items.length ? "Next sentence" : "See my results"}</button>`
+  : R.verdict ? (R.verdict.ok ? "" : `<div class="row">${R.retried ? "" : `<button class="btn" data-act="ck-retry">Try again</button>`}<button class="btn pri" data-act="ck-next">Next</button></div>`)
+  : `<button class="link" data-act="ck-skip">Skip</button>`}
 </div>`;
 }
 function ckMic(b) {
@@ -958,18 +971,18 @@ function onCheckResult(it, r) {
   const R = RUN;
   if (r.err) { if (r.err !== "stopped") { R.msg = errText(r.err); renderCheck(); } return; }
   if (it.type === "word") {
-    const j = judge(it, r.text);
+    const j = judge(it, r.text, r.alts), undo = JSON.stringify(S.stats[it.cid] || null);
     if (j.res === "ok" || j.res === "err") {
       const ok = j.res === "ok";
       rec(it.cid, ok, 1, j.dir, j.heard, it.word, j.note);
       R.res.push({cid: it.cid, word: it.word, ok, heard: j.heard, dir: j.dir === "alt" ? "" : j.dir, note: j.note || ""});
-      R.verdict = {ok, heard: j.heard}; R.msg = ""; save(); renderCheck(); ckAdvance(ok ? 900 : 1500);
+      R.verdict = {ok, heard: j.heard}; R.undo = undo; R.msg = ""; save(); renderCheck(); if (ok) ckAdvance(900);
     } else if (++R.tries < 2) {
       R.msg = j.res === "none" ? "Didn’t hear anything. Tap the mic and say it again." : `Heard “${j.heard}”. Say “${it.word}” once more.`; renderCheck();
     } else {
       rec(it.cid, false, .5);
       R.res.push({cid: it.cid, word: it.word, ok: false, heard: j.heard, dir: ""});
-      R.verdict = {ok: false, heard: j.heard || "nothing clear"}; R.msg = ""; save(); renderCheck(); ckAdvance(1500);
+      R.verdict = {ok: false, heard: j.heard || "nothing clear"}; R.undo = undo; R.msg = ""; save(); renderCheck();
     }
   } else {
     if (!r.text.trim()) { R.msg = "Didn’t hear anything. Tap the mic and read it again."; renderCheck(); return; }
@@ -985,7 +998,7 @@ function ckAdvance(ms) {
   run.lock = true;
   setTimeout(() => {
     if (RUN !== run) return;
-    run.i++; run.tries = 0; run.msg = ""; run.verdict = null; run.shown = null; run.lock = false;
+    run.i++; run.tries = 0; run.msg = ""; run.verdict = null; run.shown = null; run.lock = false; run.retried = false; run.undo = null;
     if (run.i >= run.items.length) finishCheck(); else { renderCheck(); $("#flow").scrollTop = 0; }
   }, ms);
 }
@@ -1072,7 +1085,7 @@ ${d && !d.ok ? `<button class="btn pri" data-act="dr-next">Next</button>` : ""}
 <button class="mic" data-act="dr-mic" aria-label="Start speaking"${d ? " disabled" : ""}>${ic("mic")}</button>
 <p class="hint" id="drHint">${d ? "" : esc(R.msg || "Tap the mic and say it.")}</p>
 <p class="heard" id="drLive"></p>
-${d ? `<div class="res">${verdictHTML(d.ok, d.heard)}${d.ok ? "" : `<p class="fix">${esc(d.fix)}</p><button class="btn sm" data-act="dr-compare">${ic("play")}Compare “${esc(it.word)}” and “${esc(it.partner)}”</button><button class="btn pri" data-act="dr-next">Next</button>`}</div>` : ""}
+${d ? `<div class="res">${verdictHTML(d.ok, d.heard)}${d.ok ? "" : `<p class="fix">${esc(d.fix)}</p><button class="btn sm" data-act="dr-compare">${ic("play")}Compare “${esc(it.word)}” and “${esc(it.partner)}”</button><div class="row">${R.retried ? "" : `<button class="btn" data-act="dr-retry">Try again</button>`}<button class="btn pri" data-act="dr-next">Next</button></div>`}</div>` : ""}
 </div>`;
   } else {
     setProg(1);
@@ -1096,18 +1109,18 @@ function drMic(b) {
 function onSay(it, r) {
   const R = RUN;
   if (r.err) { if (r.err !== "stopped") { R.msg = errText(r.err); renderDrill(); } return; }
-  const j = judge(it, r.text);
+  const j = judge(it, r.text, r.alts), undo = JSON.stringify(S.stats[it.cid] || null);
   if (j.res === "ok" || j.res === "err") {
     const ok = j.res === "ok", c = BY[it.cid];
     rec(it.cid, ok, 1, j.dir, j.heard, it.word, j.note); R.yn++; if (ok) R.yk++;
-    R.done = {ok, heard: j.heard, fix: ok ? "" : (j.fix || (it.side === 0 ? c.fa : c.fb))};
+    R.done = {ok, heard: j.heard, undo, fix: ok ? "" : (j.fix || (it.side === 0 ? c.fa : c.fb))};
     R.msg = ""; save(); renderDrill(); if (ok) autoNext(1000);
   } else { R.msg = j.res === "none" ? "Didn’t hear anything. Tap the mic and try again." : `Heard “${j.heard}”, which isn’t either word. Try again.`; renderDrill(); }
 }
 function autoNext(ms) { const run = RUN, i = run.i, ph = run.phase; setTimeout(() => { if (RUN === run && run.i === i && run.phase === ph) drNext(); }, ms); }
 function drNext() {
   const R = RUN; if (!R || R.kind !== "drill") return;
-  R.done = null; R.msg = ""; R.opts = null; R.played = false; R.i++;
+  R.done = null; R.msg = ""; R.opts = null; R.played = false; R.retried = false; R.i++;
   if (R.phase === "listen" && R.i >= R.L.length) { R.i = 0; R.phase = EAR ? "say" : "done"; }
   else if (R.phase === "say" && R.i >= R.Y.length) R.phase = "done";
   if (R.phase === "done" && !R.logged) { R.logged = true; logSession("drill", R.cids, [R.lk, R.L.length], R.yn ? [R.yk, R.yn] : null); save(); flush(); }
@@ -1140,6 +1153,18 @@ const ACT = {
   "ck-mic": b => ckMic(b),
   "ck-skip": () => ckAdvance(0),
   "ck-next": () => ckAdvance(0),
+  "ck-retry": () => {
+    const R = RUN; if (!R || R.kind !== "check" || !R.verdict || R.verdict.ok || R.retried) return;
+    const it = R.items[R.i], s = JSON.parse(R.undo || "null");
+    if (s) S.stats[it.cid] = s; else delete S.stats[it.cid];
+    R.res.pop(); R.verdict = null; R.retried = true; R.tries = 0; R.msg = "Say it once more. This try replaces the last one."; save(); renderCheck();
+  },
+  "dr-retry": () => {
+    const R = RUN; if (!R || R.kind !== "drill" || R.phase !== "say" || !R.done || R.done.ok || R.retried) return;
+    const it = R.Y[R.i], s = JSON.parse(R.done.undo || "null");
+    if (s) S.stats[it.cid] = s; else delete S.stats[it.cid];
+    R.yn--; R.done = null; R.retried = true; R.msg = "Say it once more. This try replaces the last one."; save(); renderDrill();
+  },
   "ear-only": () => startDrill(weakIds(3)),
   daily: () => startDrill(weakIds(3)),
   explore: () => { const n = CONTRASTS.filter(c => status(c.id) === "new").map(c => c.id); startDrill(n.length ? shuffle(n).slice(0, 2) : weakIds(2)); },
