@@ -209,6 +209,11 @@ output{margin-left:6px;font-weight:400;color:var(--mut)}
 .live{display:flex;flex-direction:column;gap:10px;min-height:min(640px,80vh)}
 .stage{margin:4px 0 0;font:700 clamp(22px,6vw,28px)/1.2 var(--serif);text-align:center}
 .clock{margin:0;font:700 34px/1 var(--serif);text-align:center;font-variant-numeric:tabular-nums}
+.clockrow{display:flex;align-items:center;justify-content:center;gap:14px}
+.light{flex:none;width:22px;height:22px;border-radius:50%;background:var(--soft);box-shadow:inset 0 0 0 1px var(--line);transition:background .3s,box-shadow .3s}
+.light.g{background:#2e9d5b;box-shadow:0 0 0 4px rgba(46,157,91,.18)}
+.light.a{background:#e3a008;box-shadow:0 0 0 4px rgba(227,160,8,.2)}
+.light.r{background:#d1343a;box-shadow:0 0 0 4px rgba(209,52,58,.2)}
 .meter{height:8px;border-radius:9px;background:var(--soft);overflow:hidden}.meter i{display:block;width:0;height:100%;background:var(--car);transition:width .15s}
 .caps{flex:1;display:flex;flex-direction:column;gap:8px;max-height:46vh;min-height:160px;padding:2px;overflow-y:auto}
 .cap{padding:10px 12px;border-radius:12px;background:var(--soft)}
@@ -955,6 +960,7 @@ ${groqReady() ? `<div class="line"><button class="btn sm" data-act="groq-test">T
 
 /* ---------- views and full-screen flows ---------- */
 function show(v) {
+  if (v === "panel" && CAP.mode === "web" && groqReady()) loadVad();
   for (const x of ["today", "panel", "speak", "settings"]) $("#v-" + x).hidden = x !== v;
   document.querySelectorAll(".tabs button").forEach(b => { if (b.dataset.v === v) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   window.scrollTo(0, 0);
@@ -1247,15 +1253,27 @@ async function groqChat(sys, user, ms) {
 }
 /* a prompt full of hesitations nudges Whisper to keep the speaker's own "um"s and "uh"s */
 const STT_PROMPT = "Um, so, uh, I think the, er, results were, hmm, quite mixed.";
+/* word timings show where each pause fell; if Groq ever refuses them, transcripts carry on without */
+let STT_NOWORDS = false;
 async function groqHear(wav) {
   let c = groqCfg(); if (!c.stt) c = await groqModels();
-  const fd = new FormData();
-  fd.append("file", wav, "speech.wav"); fd.append("model", c.stt || "whisper-large-v3-turbo");
-  fd.append("response_format", "verbose_json"); fd.append("language", "en"); fd.append("temperature", "0"); fd.append("prompt", STT_PROMPT);
-  const j = await groqFetch("/audio/transcriptions", {method: "POST", body: fd}, 30000), segs = Array.isArray(j.segments) ? j.segments : null;
-  const text = (segs ? segs.filter(s => !(s.no_speech_prob > .6 && s.avg_logprob < -.8)).map(s => s.text).join(" ") : (j.text || "")).replace(/\s+/g, " ").trim();
+  const send = words => {
+    const fd = new FormData();
+    fd.append("file", wav, "speech.wav"); fd.append("model", c.stt || "whisper-large-v3-turbo");
+    fd.append("response_format", "verbose_json"); fd.append("language", "en"); fd.append("temperature", "0"); fd.append("prompt", STT_PROMPT);
+    if (words) { fd.append("timestamp_granularities[]", "word"); fd.append("timestamp_granularities[]", "segment"); }
+    return groqFetch("/audio/transcriptions", {method: "POST", body: fd}, 30000);
+  };
+  let j = null;
+  if (!STT_NOWORDS) { try { j = await send(true); } catch (e) { if (!(e && e.code === "http" && e.status === 400)) throw e; STT_NOWORDS = true; } }
+  if (!j) j = await send(false);
+  const segs = Array.isArray(j.segments) ? j.segments : null, drop = segs ? segs.filter(x => x.no_speech_prob > .6 && x.avg_logprob < -.8) : [];
+  const text = (segs ? segs.filter(x => !drop.includes(x)).map(x => x.text).join(" ") : (j.text || "")).replace(/\s+/g, " ").trim();
   /* Whisper sometimes "hears" these stock phrases in near-silence */
-  return text === STT_PROMPT || /^(thanks? (you )?for watching[.!]*|subtitles by the amara\.org community\.?|you\.?)$/i.test(text) ? "" : text;
+  if (text === STT_PROMPT || /^(thanks? (you )?for watching[.!]*|subtitles by the amara\.org community\.?|you\.?)$/i.test(text)) return {text: "", words: []};
+  const words = (Array.isArray(j.words) ? j.words : []).filter(w => w && typeof w.start === "number" && typeof w.end === "number" && !drop.some(x => w.start >= x.start && w.end <= x.end))
+    .map(w => ({w: String(w.word || "").trim(), s: w.start * 1000, e: w.end * 1000})).filter(w => w.w);
+  return {text, words};
 }
 async function groqTest() {
   try {
@@ -1275,11 +1293,73 @@ function micCtx() {
   try { if (!MIC.ctx) MIC.ctx = new AC(); if (MIC.ctx.state !== "running") MIC.ctx.resume().catch(() => {}); } catch (e) { return null; }
   return MIC.ctx;
 }
-function down(chunks, n, sr, to) {
-  const flat = new Float32Array(n); let o = 0; for (const c of chunks) { flat.set(c, o); o += c.length; }
-  const r = sr / to, m = Math.floor(n / r), out = new Float32Array(m);
-  for (let i = 0; i < m; i++) { const a = Math.floor(i * r), b = Math.min(n, Math.floor((i + 1) * r)); let s = 0; for (let j = a; j < b; j++) s += flat[j]; out[i] = b > a ? s / (b - a) : 0; }
-  return out;
+/* the panel's speech detector: Silero, a small neural network that tells speech from room noise, runs on the phone
+   (ONNX Runtime, WebAssembly). Its files sit next to the page in vad/; if they can't load, the loudness detector stands in. */
+const VAD = {state: "idle", p: null, ort: null, sess: null, err: ""};
+async function gunzipFetch(url) {
+  const r = await fetch(url); if (!r.ok) throw new Error(url + " " + r.status);
+  const b = new Uint8Array(await r.arrayBuffer());
+  if (b[0] === 0 && b[1] === 0x61 && b[2] === 0x73 && b[3] === 0x6d) return b.buffer;   /* the server already unpacked it */
+  if (b[0] !== 0x1f || b[1] !== 0x8b) throw new Error(url + " is not a gzip file");
+  return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+}
+function loadVad() {
+  if (VAD.p) return VAD.p;
+  VAD.state = "loading";
+  const base = new URL("vad/", location.href).href;
+  VAD.p = (async () => {
+    if (!window.WebAssembly || !window.DecompressionStream || typeof BigInt64Array !== "function") throw new Error("this browser can't run it");
+    const [ort, wasm, model] = await Promise.all([
+      import(base + "ort.wasm.bundle.min.js"),
+      gunzipFetch(base + "ort-wasm-simd-threaded.wasm.gz"),
+      fetch(base + "silero_vad.onnx").then(r => { if (!r.ok) throw new Error("model " + r.status); return r.arrayBuffer(); })
+    ]);
+    ort.env.wasm.numThreads = 1; ort.env.wasm.proxy = false; ort.env.wasm.wasmBinary = wasm; ort.env.logLevel = "error";
+    VAD.sess = await ort.InferenceSession.create(model, {executionProviders: ["wasm"]});
+    VAD.ort = ort; VAD.state = "ready";
+  })().catch(e => { VAD.state = "failed"; VAD.err = String((e && e.message) || e); console.warn("Speech detector unavailable:", VAD.err); })
+    .then(() => { renderPanel(); return VAD.state === "ready"; });
+  return VAD.p;
+}
+/* one detector per turn: 512-sample frames at 16 kHz with 64 samples of context, as in silero-vad's own wrapper */
+function sileroStream() {
+  const ort = VAD.ort, sess = VAD.sess, sr = new ort.Tensor("int64", BigInt64Array.from([BigInt(16000)]), []);
+  let state = new ort.Tensor("float32", new Float32Array(256), [2, 1, 128]), ctx = new Float32Array(64), chain = Promise.resolve();
+  return frame => {
+    const x = new Float32Array(576); x.set(ctx); x.set(frame, 64); ctx = frame.slice(448);
+    const p = chain.then(() => sess.run({input: new ort.Tensor("float32", x, [1, 576]), state, sr})).then(out => { state = out.stateN; return out.output.data[0]; });
+    chain = p.catch(() => {});
+    return p;
+  };
+}
+/* microphone rate → 16 kHz, averaging the samples that fall into each output sample */
+function resampler(from, to) {
+  const r = from / to; let carry = new Float32Array(0), t = 0;
+  return x => {
+    const buf = new Float32Array(carry.length + x.length); buf.set(carry); buf.set(x, carry.length);
+    const out = new Float32Array(Math.max(0, Math.floor((buf.length - t) / r) + 1)); let k = 0;
+    while (t + r <= buf.length) { const a = Math.floor(t), b = Math.floor(t + r); let s = 0; for (let j = a; j < b; j++) s += buf[j]; out[k++] = b > a ? s / (b - a) : buf[a]; t += r; }
+    const keep = Math.floor(t); carry = buf.slice(keep); t -= keep;
+    return out.subarray(0, k);
+  };
+}
+/* the turn's 16 kHz audio; take(b) hands over everything up to sample b and forgets it */
+function pcmStore() {
+  let chunks = [], start = 0, end = 0;
+  return {
+    get end() { return end; },
+    push(x) { if (x.length) { chunks.push(x.slice()); end += x.length; } },
+    take(b) {
+      b = Math.min(Math.max(b, start), end);
+      const out = new Float32Array(b - start), keep = []; let o = 0, pos = start;
+      for (const c of chunks) {
+        if (pos < b) { const e = Math.min(c.length, b - pos); out.set(c.subarray(0, e), o); o += e; if (e < c.length) keep.push(c.subarray(e)); }
+        else keep.push(c);
+        pos += c.length;
+      }
+      chunks = keep; start = b; return out;
+    }
+  };
 }
 function wavOf(x, sr) {
   const n = x.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
@@ -1300,7 +1380,8 @@ function f0Of(x, sr) {
   }
   return out;
 }
-/* records one turn; cuts it into chunks at natural pauses and sends each chunk off to be transcribed */
+/* records one turn: 16 kHz audio, a speech-or-silence decision every 32 ms, and chunks cut at natural pauses
+   for transcription. Times are counted in audio samples, so pauses are measured exactly. */
 function recordTurn(R, o) {
   return new Promise(async resolve => {
     const ctx = micCtx(); if (!ctx || !navigator.mediaDevices) { resolve({reason: "mic"}); return; }
@@ -1310,39 +1391,58 @@ function recordTurn(R, o) {
     catch (e) { audioMode("playback"); resolve({reason: "mic"}); return; }
     if (!(RUN === R && R.alive)) { stream.getTracks().forEach(t => t.stop()); audioMode("playback"); resolve({reason: "closed"}); return; }
     if (ctx.state !== "running") ctx.resume().catch(() => {});
-    const src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1), mute = ctx.createGain(), sr = ctx.sampleRate, turn = o.turn, t0 = performance.now();
+    const src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1), mute = ctx.createGain(), turn = o.turn, t0 = performance.now();
     mute.gain.value = 0; src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
-    let chunks = [], n = 0, segSpeech = 0, heard = 0, noise = null, lastSpeech = 0, spoke = false, inPause = false, quietFrom = 0, pauses = 0, frames = 0, ended = false, tick = 0;
-    const cut = () => { if (!n) return; const c = chunks, m = n, sp = segSpeech; chunks = []; n = 0; segSpeech = 0; if (sp >= 450) liveSegment(R, turn, c, m, sr, sp); };
+    const rs = resampler(ctx.sampleRate, 16000), pcm = pcmStore(), sil = R.vad === "silero" && VAD.sess ? sileroStream() : null, frame = new Float32Array(512);
+    turn.pauses = turn.pauses || []; turn.speechMs = turn.speechMs || 0;
+    let fill = 0, nFrames = 0, noise = null, speech = false, run = 0, runStart = 0, spoke = false, lastSpeech = 0, pauseFrom = -1, segFrom = 0, segSpeech = 0, heard = 0, longPauses = 0, ended = false, tick = 0;
+    const cut = upto => { const x = pcm.take(upto), off = segFrom / 16, sp = segSpeech; segFrom = upto; segSpeech = 0; if (sp >= 450) liveSegment(R, turn, x, off); };
     const ctl = {level: 0, end: reason => {
       if (ended) return; ended = true; clearInterval(tick);
       try { proc.onaudioprocess = null; src.disconnect(); proc.disconnect(); mute.disconnect(); } catch (e) {}
-      stream.getTracks().forEach(t => t.stop()); cut(); audioMode("playback");
+      stream.getTracks().forEach(t => t.stop()); audioMode("playback");
+      cut(pcm.end);
       turn.ms = (turn.ms || 0) + (performance.now() - t0);
       if (R.ctl === ctl) R.ctl = null;
-      resolve({reason, pauses});
+      resolve({reason, pauses: longPauses});
     }};
+    /* frame i covers [32i, 32i + 32) ms of the turn; speech has to last two frames to count, so a click doesn't end a pause */
+    const decide = (on, i) => {
+      if (ended) return;
+      if (on) { if (!run) runStart = i * 32; run++; } else run = 0;
+      if (on && speech) { segSpeech += 32; heard += 32; turn.speechMs += 32; lastSpeech = (i + 1) * 32; }
+      else if (on && run >= 2) {
+        speech = true; spoke = true; segSpeech += 32 * run; heard += 32 * run; turn.speechMs += 32 * run; lastSpeech = (i + 1) * 32;
+        if (pauseFrom >= 0) { const d = runStart - pauseFrom; if (d >= 150) turn.pauses.push({s: pauseFrom, e: runStart}); if (d >= 1500) longPauses++; pauseFrom = -1; }
+      } else if (!on && speech) { speech = false; pauseFrom = i * 32; }
+      const quiet = spoke && !speech ? (i + 1) * 32 - lastSpeech : 0, segMs = (i + 1) * 32 - segFrom / 16;
+      if ((quiet >= o.pauseMs && segMs >= o.minSegMs) || segMs >= o.maxSegMs) cut((i + 1) * 512);
+      if (o.endQuietMs && heard >= 1200 && quiet >= o.endQuietMs) ctl.end("quiet");
+      else if (o.kind === "talk" && R.pending && quiet >= 600) ctl.end("interject");
+    };
     R.ctl = ctl;
     stream.getTracks().forEach(t => { t.onended = () => ctl.end("ended"); });
     proc.onaudioprocess = e => {
-      frames++;
-      const c = new Float32Array(e.inputBuffer.getChannelData(0)); chunks.push(c); n += c.length;
-      let s = 0; for (let i = 0; i < c.length; i++) s += c[i] * c[i];
-      const db = 10 * Math.log10(s / c.length + 1e-12), ms = c.length / sr * 1000, now = performance.now();
-      noise = noise == null ? db : db < noise ? db : noise + (db - noise) * .004;
-      const speaking = db > Math.max(noise + 10, -58);
-      ctl.level = clamp((db + 65) / 50, 0, 1);
-      if (speaking) { if (inPause && now - quietFrom >= 1500) pauses++; inPause = false; spoke = true; lastSpeech = now; segSpeech += ms; heard += ms; }
-      else if (spoke && !inPause) { inPause = true; quietFrom = now; }
-      const quiet = spoke ? now - lastSpeech : 0, segMs = n / sr * 1000;
-      if ((quiet >= o.pauseMs && segMs >= o.minSegMs) || segMs >= o.maxSegMs) cut();
-      if (o.endQuietMs && heard >= 1200 && quiet >= o.endQuietMs) ctl.end("quiet");
-      else if (o.kind === "talk" && R.pending && quiet >= 600) ctl.end("interject");
+      if (ended) return;
+      const x = rs(e.inputBuffer.getChannelData(0));
+      pcm.push(x);
+      for (let k = 0; k < x.length; k++) {
+        frame[fill++] = x[k];
+        if (fill < 512) continue;
+        fill = 0;
+        const f = frame.slice(), i = nFrames++;
+        let s = 0; for (let j = 0; j < 512; j++) s += f[j] * f[j];
+        const db = 10 * Math.log10(s / 512 + 1e-12), loud = () => db > Math.max(noise + 10, -58);
+        noise = noise == null ? db : db < noise ? db : noise + (db - noise) * .0016;
+        ctl.level = clamp((db + 65) / 50, 0, 1);
+        if (sil && !R.vadBroken) sil(f).then(p => decide(speech ? p >= .35 : p >= .5, i), () => { R.vadBroken = true; decide(loud(), i); });
+        else decide(loud(), i);
+      }
     };
     tick = setInterval(() => {
       if (!(RUN === R && R.alive)) { ctl.end("closed"); return; }
       const now = performance.now();
-      if (!frames && now - t0 > 2500) { ctl.end("stalled"); return; }
+      if (!nFrames && now - t0 > 2500) { ctl.end("stalled"); return; }
       if (now - t0 >= o.maxMs) { ctl.end("time"); return; }
       liveTick(R);
     }, 200);
@@ -1360,11 +1460,11 @@ async function hearRetry(wav) {
     catch (e) { if (k >= 2 || !["limit", "timeout", "http", "network"].includes(e && e.code) || (e.code === "http" && e.status < 500)) throw e; await sleep(k ? 6000 : 2000); }
   }
 }
-function liveSegment(R, turn, chunks, n, sr, sp) {
-  const x16 = down(chunks, n, sr, 16000), seg = {text: null, sp};
+function liveSegment(R, turn, x16, off) {
+  const seg = {text: null, words: null, off};
   turn.segs.push(seg);
   seg.job = (async () => {
-    try { seg.text = await hearRetry(wavOf(x16, 16000)); R.sttErrs = 0; R.sttFail = ""; }
+    try { const h = await hearRetry(wavOf(x16, 16000)); seg.text = h.text; seg.words = h.words; R.sttErrs = 0; R.sttFail = ""; }
     catch (e) {
       seg.text = ""; seg.err = (e && e.code) || "error"; R.sttLost = (R.sttLost || 0) + 1; R.sttErrs = (R.sttErrs || 0) + 1;
       if (seg.err === "badkey" || seg.err === "nokey" || seg.err === "limit" || R.sttErrs >= 2) R.sttFail = seg.err;
@@ -1478,6 +1578,8 @@ async function runLive(R) {
   const about = R.say ? `Today we’ll hear about ${R.say.replace(/our speaker/g, nm || "our speaker")}.` : `Today’s topic: ${R.topic.replace(/[.?!]+$/, "")}.`;
   await panelSay(R, "james", `Good ${partOfDay()}, everyone. ${about} We may jump in with questions as we go. ${nm ? nm + ", the floor is yours." : "The floor is yours."}`);
   if (!ok()) return;
+  if (VAD.state !== "ready" && VAD.state !== "failed") { R.status = "Getting the speech detector ready…"; renderLive(); await Promise.race([loadVad(), sleep(8000)]); if (!ok()) return; }
+  R.vad = VAD.state === "ready" ? "silero" : "loudness";
   R.phase = "talk"; R.talkStart = performance.now();
   while (ok()) {
     const left = R.talkMs - (performance.now() - R.talkStart);
@@ -1485,7 +1587,6 @@ async function runLive(R) {
     R.speaking = "you"; R.status = "Your talk"; renderLive();
     const res = await recordTurn(R, {kind: "talk", turn: newTurn(R, "talk"), maxMs: left, pauseMs: 700, minSegMs: 9000, maxSegMs: 22000});
     if (!ok()) return;
-    R.pauses += res.pauses || 0;
     if (res.reason === "interject" && R.pending) {
       const pend = R.pending, held = performance.now(); R.pending = null; R.interj++; R.lastInterj = held; R.heldAt = held;
       await panelSay(R, pend.pid, pend.line); if (!ok()) return;
@@ -1526,6 +1627,7 @@ async function runLive(R) {
 function startLiveFlow() {
   if (CAP.mode !== "web") { toast("The live panel runs in the standalone version of the app."); return; }
   if (!groqReady()) { ACT["open-settings"](); toast("Add your free Groq key first."); return; }
+  loadVad();
   const own = PN.topic < 0 && PN.custom.trim(), tp = TOPICS[PN.topic] || TOPICS[0];
   const cfg = own ? {topic: own.replace(/\s+/g, " "), say: "", len: PN.len} : {topic: tp.t, say: tp.s, len: PN.len};
   if (PN.warm && EAR) { startDrill(weakIds(2), {warmup: true, next: cfg}); return; }
@@ -1534,7 +1636,7 @@ function startLiveFlow() {
 function startLive(cfg, warm) {
   micCtx();
   if (LISTEN && LISTEN.stop) LISTEN.stop();
-  const R = {kind: "live", title: "Live panel", alive: true, topic: cfg.topic, say: cfg.say || "", name: (S.name || "").trim(), voices: panelVoices(), phase: "intro", status: "", speaking: "", turns: [], jobs: [], talkMs: cfg.len * 60000, talkStart: 0, interj: 0, lastInterj: 0, pending: null, asking: false, qs: [], asked: 0, follow: 0, pauses: 0, f0: [], warm, t0: Date.now()};
+  const R = {kind: "live", title: "Live panel", alive: true, topic: cfg.topic, say: cfg.say || "", name: (S.name || "").trim(), voices: panelVoices(), phase: "intro", status: "", speaking: "", vad: "loudness", turns: [], jobs: [], talkMs: cfg.len * 60000, talkStart: 0, interj: 0, lastInterj: 0, pending: null, asking: false, qs: [], asked: 0, follow: 0, f0: [], warm, t0: Date.now()};
   RUN = R; openFlow("Live panel", null); renderLive();
   try { if (navigator.wakeLock) navigator.wakeLock.request("screen").then(l => { R.wake = l; }, () => {}); } catch (e) {}
   runLive(R).catch(err => { if (RUN === R) { R.speaking = ""; R.status = "Something went wrong. End the session and try again."; renderLive(); console.error(err); } });
@@ -1555,9 +1657,18 @@ async function endLive(R) {
   await waitAll(R.jobs, 9000);
   if (RUN === R) finishLive(R);
 }
+/* timing lights, as in a Toastmasters meeting: green at half time, amber at three quarters, red for the last tenth */
+function lightOf(R) {
+  const el = Math.min(Math.max(0, (R.heldAt || performance.now()) - R.talkStart), R.talkMs), f = el / R.talkMs;
+  return {el, k: f >= .9 ? "r" : f >= .75 ? "a" : f >= .5 ? "g" : ""};
+}
+const LIGHT_LABEL = {g: "green, half your time is used", a: "amber, three quarters used", r: "red, wrap up now"};
 function liveTick(R) {
   const m = $("#liveMeter"); if (m) m.style.width = Math.round((R.ctl ? R.ctl.level : 0) * 100) + "%";
-  const c = $("#liveClock"); if (c && R.phase === "talk") c.textContent = mmss(Math.min(Math.max(0, (R.heldAt || performance.now()) - R.talkStart), R.talkMs)) + " / " + mmss(R.talkMs);
+  const c = $("#liveClock"); if (!c || R.phase !== "talk") return;
+  const {el, k} = lightOf(R), L = $("#liveLight");
+  c.textContent = mmss(el) + " / " + mmss(R.talkMs);
+  if (L && L.dataset.k !== k) { L.dataset.k = k; L.className = "light" + (k ? " " + k : ""); L.setAttribute("aria-label", "Time light: " + (LIGHT_LABEL[k] || "off")); }
 }
 function liveWarn(R) {
   const c = R.sttFail;
@@ -1587,7 +1698,7 @@ function renderLive() {
 <p class="kick">${esc(lab)} · ${esc(R.topic)}</p>
 <div class="personas">${PANEL.map(p => `<div class="pers${R.speaking === p.id ? " on" : ""}"><b>${esc(p.name[0])}</b><span>${esc(p.name)}</span><small>${esc(p.short)}</small></div>`).join("")}<div class="pers you${you ? " on" : ""}"><b>${esc((R.name || "You").charAt(0).toUpperCase())}</b><span>You</span><small>Speaker</small></div></div>
 <p class="stage" role="status">${esc(R.status)}</p>
-${R.phase === "talk" ? `<p class="clock" id="liveClock">0:00 / ${mmss(R.talkMs)}</p>` : ""}
+${R.phase === "talk" ? (lt => `<div class="clockrow"><span class="light${lt.k ? " " + lt.k : ""}" id="liveLight" data-k="${lt.k}" role="img" aria-label="Time light: ${LIGHT_LABEL[lt.k] || "off"}"></span><p class="clock" id="liveClock">${mmss(lt.el)} / ${mmss(R.talkMs)}</p></div>`)(lightOf(R)) : ""}
 <div class="meter" aria-hidden="true"><i id="liveMeter"></i></div>
 ${warn ? `<p class="note">${esc(warn)}</p>` : ""}
 <div class="caps" id="liveCaps">${capsHTML(R)}</div>
@@ -1595,6 +1706,28 @@ ${warn ? `<p class="note">${esc(warn)}</p>` : ""}
 </div>`;
   const c = $("#liveCaps"); if (c) c.scrollTop = c.scrollHeight;
   liveTick(R);
+}
+/* the talk's pauses of 0.4 s or more, and where they fell: end of a sentence, a comma, or mid-sentence */
+function pauseStats(talk) {
+  const lens = [], mid = {}; let nMid = 0, nComma = 0, nEnd = 0, located = false;
+  for (const t of talk) {
+    const words = [];
+    for (const g of t.segs) for (const w of g.words || []) words.push({w: w.w, s: w.s + (g.off || 0), e: w.e + (g.off || 0)});
+    words.sort((a, b) => a.s - b.s);
+    if (words.length) located = true;
+    for (const p of t.pauses || []) {
+      const d = p.e - p.s; if (d < 400) continue;
+      lens.push(d);
+      let prev = null, next = null;
+      for (const w of words) { if (w.e <= p.s + 300) prev = w; else if (!next && w.s >= p.e - 300) next = w; }
+      if (!prev || !next) continue;
+      if (/[.!?…]["”’)\]]*$/.test(prev.w)) nEnd++;
+      else if (/[,;:—–-]["”’)\]]*$/.test(prev.w)) nComma++;
+      else { nMid++; const k = prev.w.toLowerCase().replace(/[^a-z0-9’'-]/g, ""); if (k) mid[k] = (mid[k] || 0) + 1; }
+    }
+  }
+  const after = Object.entries(mid).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `“${k}”${v > 1 ? " ×" + v : ""}`).join(", ");
+  return {n: lens.length, avg: lens.length ? lens.reduce((a, b) => a + b, 0) / lens.length / 1000 : null, long: lens.filter(d => d >= 1500).length, located, mid: nMid, comma: nComma, end: nEnd, after};
 }
 function liveMetrics(R) {
   const mine = R.turns.filter(t => t.who === "you"), talk = mine.filter(t => t.kind === "talk"), ans = mine.filter(t => t.kind !== "talk");
@@ -1606,8 +1739,10 @@ function liveMetrics(R) {
   const tally = arr => { const o = {}; for (const w of arr) { const k = w.toLowerCase(); o[k] = (o[k] || 0) + 1; } return Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ×${v}`).join(", "); };
   let pitch = null;
   if (R.f0.length > 60) { const f = R.f0.slice().sort((a, b) => a - b), med = f[f.length >> 1], g = f.filter(v => v > med / 1.8 && v < med * 1.8); if (g.length > 40) { const q = p => g[Math.floor(p * (g.length - 1))]; pitch = 12 * Math.log2(q(.9) / q(.1)); } }
-  const answered = ans.filter(t => turnText(t)).length;
-  return {talkMs, talkWords: wc(tt), wpm: talkMs > 15000 && wc(tt) ? Math.round(wc(tt) / (talkMs / 60000)) : null, ansMs, avgAns: answered ? Math.round(ansMs / answered / 1000) : null, fillers: fil.length, fillerList: tally(fil), hedges: hed.length, hedgeList: tally(hed), pauses: R.pauses, pitch, interj: R.interj, asked: R.asked, follow: R.follow, lost: R.sttLost || 0};
+  const answered = ans.filter(t => turnText(t)).length, tw = wc(tt), sp = talk.reduce((a, t) => a + (t.speechMs || 0), 0), ps = pauseStats(talk);
+  return {talkMs, talkWords: tw, wpm: talkMs > 15000 && tw ? Math.round(tw / (talkMs / 60000)) : null, speechMs: sp, ratio: talkMs > 10000 && sp ? sp / talkMs : null, art: sp > 10000 && tw ? Math.round(tw / (sp / 60000)) : null,
+    pauses: ps.long, pauseN: ps.n, pauseAvg: ps.avg, located: ps.located, mid: ps.mid, comma: ps.comma, end: ps.end, midAfter: ps.after, vad: R.vad === "silero" && !R.vadBroken ? "silero" : "loudness",
+    ansMs, avgAns: answered ? Math.round(ansMs / answered / 1000) : null, fillers: fil.length, fillerList: tally(fil), hedges: hed.length, hedgeList: tally(hed), pitch, interj: R.interj, asked: R.asked, follow: R.follow, lost: R.sttLost || 0};
 }
 function liveSummary(R, m) {
   const d = new Date(R.t0), L = [];
@@ -1616,8 +1751,12 @@ function liveSummary(R, m) {
   L.push("Topic: " + R.topic);
   L.push("Target accent: " + (S.target === "uk" ? "British" : "American") + " English");
   L.push("", "MEASUREMENTS");
-  L.push(`- Talk: ${mmss(m.talkMs)}, ${m.talkWords} words${m.wpm ? `, ${m.wpm} words per minute` : ""}`);
-  L.push(`- Pauses over 1.5 seconds during the talk: ${m.pauses}`);
+  L.push(`- Talk: ${mmss(m.talkMs)}, ${m.talkWords} words${m.wpm ? `, ${m.wpm} words per minute overall` : ""}`);
+  if (m.ratio != null) L.push(`- Speaking time: ${Math.round(m.ratio * 100)}% of the talk; the rest was silence`);
+  if (m.art) L.push(`- Articulation rate (pauses left out): ${m.art} words per minute`);
+  L.push(`- Silent pauses of 0.4 s or more during the talk: ${m.pauseN}${m.pauseN ? `, averaging ${m.pauseAvg.toFixed(1)} s` : ""}; ${m.pauses} longer than 1.5 s`);
+  if (m.located && m.pauseN) L.push(`- Where those pauses fell: ${m.mid} mid-sentence${m.mid && m.midAfter ? ` (most often after ${m.midAfter})` : ""}, ${m.comma} at a comma, ${m.end} at the end of a sentence`);
+  L.push(`- Speech detector: ${m.vad === "silero" ? "Silero neural network on the phone (reliable in background noise)" : "loudness-based (less reliable in a noisy room)"}`);
   L.push(`- Filler words: ${m.fillers}${m.fillerList ? ` (${m.fillerList})` : ""}`);
   L.push(`- Hedges: ${m.hedges}${m.hedgeList ? ` (${m.hedgeList})` : ""}`);
   L.push(`- Pitch range, 10th to 90th percentile: ${m.pitch == null ? "not measured" : m.pitch.toFixed(1) + " semitones"}`);
@@ -1643,7 +1782,7 @@ function finishLive(R) {
   R.alive = false; parkMic();
   const m = liveMetrics(R), text = liveSummary(R, m);
   try { localStorage.setItem(LAST_LS, JSON.stringify({t: Date.now(), topic: R.topic, text})); } catch (e) {}
-  S.live.push({t: Date.now(), topic: R.topic.slice(0, 80), wpm: m.wpm, fillers: m.fillers, hedges: m.hedges, pauses: m.pauses, pitch: m.pitch == null ? null : +m.pitch.toFixed(1)});
+  S.live.push({t: Date.now(), topic: R.topic.slice(0, 80), wpm: m.wpm, art: m.art, ratio: m.ratio == null ? null : Math.round(m.ratio * 100), fillers: m.fillers, hedges: m.hedges, pauses: m.pauses, mid: m.located ? m.mid : null, pitch: m.pitch == null ? null : +m.pitch.toFixed(1)});
   if (S.live.length > 30) S.live.splice(0, S.live.length - 30);
   logSession("live", [], null, null); save(); flush();
   RUN = {kind: "livedone", title: "Session summary", m, text, topic: R.topic};
@@ -1653,7 +1792,7 @@ function renderLiveDone() {
   const R = RUN, m = R.m, tile = (v, l) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`;
   $("#fbody").innerHTML = `<div class="intro"><p class="kick">Session complete · ${esc(R.topic)}</p>
 <h1>${esc(`${mmss(m.talkMs)} talk, ${m.asked + m.follow} questions and ${m.interj} ${m.interj === 1 ? "interruption" : "interruptions"} handled`)}</h1>
-<div class="stats two">${tile(m.wpm == null ? "–" : m.wpm, "words per minute in your talk (130–160 is a comfortable pace)")}${tile(m.fillers, "filler words (um, uh, you know)")}${tile(m.pauses, "pauses over 1.5 seconds")}${tile(m.pitch == null ? "–" : m.pitch.toFixed(1), "semitones of pitch range")}${tile(m.hedges, "hedges (I think, maybe…)")}${tile(m.avgAns == null ? "–" : m.avgAns + " s", "average answer length")}</div>
+<div class="stats two">${tile(m.wpm == null ? "–" : m.wpm, "words per minute overall (130–160 is a comfortable pace)")}${tile(m.art == null ? "–" : m.art, "words per minute while actually speaking, pauses left out")}${tile(m.ratio == null ? "–" : Math.round(m.ratio * 100) + "%", "of your talk time spent speaking")}${m.located ? tile(m.mid, "pauses in mid-sentence (pausing between sentences sounds surer)") : tile(m.pauses, "pauses over 1.5 seconds")}${tile(m.fillers, "filler words (um, uh, you know)")}${tile(m.hedges, "hedges (I think, maybe…)")}${tile(m.pitch == null ? "–" : m.pitch.toFixed(1), "semitones of pitch range")}${tile(m.avgAns == null ? "–" : m.avgAns + " s", "average answer length")}</div>
 <h2>Get the full analysis</h2>
 <p class="lede">Copy the summary and paste it into your Claude chat. It holds the transcript, your measurements and the instructions for the analysis.</p>
 <button class="btn pri wide" data-act="live-copy">Copy summary for Claude</button>
@@ -1669,6 +1808,12 @@ function copyText(t) {
     if (ok) done(); else toast("Couldn’t copy automatically. Select the text and copy it.");
   };
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, old); else old();
+}
+function vadNote() {
+  return VAD.state === "ready" ? "Speech detection: neural detector ready. It runs on this phone and tells your voice from room noise."
+    : VAD.state === "failed" ? "Speech detection: the neural detector couldn’t load here, so the panel uses the basic loudness detector."
+    : VAD.state === "loading" ? "Speech detection: downloading the neural detector (about 5 MB, once)…"
+    : "Speech detection: a neural detector (about 5 MB, downloaded once) runs on this phone during sessions.";
 }
 function renderPanel() {
   const el = $("#v-panel"); if (!el) return;
@@ -1687,11 +1832,13 @@ ${PN.topic === -1 ? `<p><label class="lbl" for="customTopic">Your topic</label><
 <h2>Options</h2>
 <p class="lbl">Talk length</p>
 <div class="seg" role="group" aria-label="Talk length">${[1, 2, 3].map(n => `<button data-act="talklen" data-n="${n}" aria-pressed="${PN.len === n}">${n} min</button>`).join("")}</div>
+<p class="small mut">A light next to the clock turns green at half time, amber at three quarters and red for the last tenth.</p>
 ${EAR ? `<label class="check"><input type="checkbox" id="warmChk"${PN.warm ? " checked" : ""}>Start with a 2-minute accent warm-up</label>` : ""}
+<p class="small mut">${esc(vadNote())}</p>
 <p class="small mut">Your speech is sent to Groq to be transcribed. Keep confidential figures out of practice talks. Keep the app open during the session.</p>
 <button class="btn pri wide" data-act="live-start"${has ? "" : " disabled"}>${ic("mic")}Start the session</button>
 ${last ? `<div class="again"><button class="btn" data-act="live-copy">Copy the last summary</button><span>${esc(ago(last.t))} · ${esc(String(last.topic || "").slice(0, 60))}</span></div>` : ""}
-${S.live.length ? `<h2>Your recent sessions</h2><ul class="hist">${S.live.slice(-5).reverse().map(x => `<li><b>${esc(String(x.topic || "").slice(0, 70))}</b><span>${esc(ago(x.t))} · ${x.wpm == null ? "pace not measured" : esc(x.wpm) + " words a minute"} · ${esc(x.fillers)} ${x.fillers === 1 ? "filler" : "fillers"} · ${esc(x.pauses)} long ${x.pauses === 1 ? "pause" : "pauses"}</span></li>`).join("")}</ul>` : ""}`;
+${S.live.length ? `<h2>Your recent sessions</h2><ul class="hist">${S.live.slice(-5).reverse().map(x => `<li><b>${esc(String(x.topic || "").slice(0, 70))}</b><span>${esc(ago(x.t))} · ${x.wpm == null ? "pace not measured" : esc(x.wpm) + " words a minute"} · ${esc(x.fillers)} ${x.fillers === 1 ? "filler" : "fillers"} · ${x.mid != null ? `${esc(x.mid)} mid-sentence ${x.mid === 1 ? "pause" : "pauses"}` : `${esc(x.pauses)} long ${x.pauses === 1 ? "pause" : "pauses"}`}</span></li>`).join("")}</ul>` : ""}`;
 }
 
 /* ---------- small helpers ---------- */
@@ -1827,6 +1974,7 @@ loadVoices();
 if (SS) { const f = () => { loadVoices(); renderSettings(); }; if (SS.addEventListener) SS.addEventListener("voiceschanged", f); else SS.onvoiceschanged = f; }
 renderAll(); show("today");
 initCaps(0);
+if (/[?&]debug\b/.test(location.search)) window.__ac = {VAD, loadVad, sileroStream, resampler, pcmStore, pauseStats, liveMetrics};
 })();
 </script>
 </body>
