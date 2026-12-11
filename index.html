@@ -211,6 +211,7 @@ output{margin-left:6px;font-weight:400;color:var(--mut)}
 .stage{margin:4px 0 0;font:700 clamp(22px,6vw,28px)/1.2 var(--serif);text-align:center}
 .clock{margin:0;font:700 34px/1 var(--serif);text-align:center;font-variant-numeric:tabular-nums}
 .clockrow{display:flex;align-items:center;justify-content:center;gap:14px}
+.terms{margin:0 0 10px}.terms summary{cursor:pointer;font-weight:600;padding:4px 0 8px}.terms textarea{width:100%}
 .light{flex:none;width:22px;height:22px;border-radius:50%;background:var(--soft);box-shadow:inset 0 0 0 1px var(--line);transition:background .3s,box-shadow .3s}
 .light.g{background:#2e9d5b;box-shadow:0 0 0 4px rgba(46,157,91,.18)}
 .light.a{background:#e3a008;box-shadow:0 0 0 4px rgba(227,160,8,.2)}
@@ -1219,7 +1220,9 @@ const FALLBACK = {
  anna: ["Can you put that in plain terms for someone outside finance?", "What does this mean in numbers for us?", "What is the one decision you need from us today?"]
 };
 const PN_LS = "accent-coach-panel";
-const PN = (() => { const d = {topic: 0, custom: "", len: 2, warm: true}; try { const x = JSON.parse(localStorage.getItem(PN_LS) || "{}"); if (x && typeof x === "object") { if (Number.isInteger(x.topic) && x.topic >= -1 && x.topic < TOPICS.length) d.topic = x.topic; if (typeof x.custom === "string") d.custom = x.custom.slice(0, 300); if ([1, 2, 3].includes(x.len)) d.len = x.len; if (typeof x.warm === "boolean") d.warm = x.warm; } } catch (e) {} return d; })();
+/* terms the transcriber gets as spelling hints (Whisper's prompt); editable, and can be switched off */
+const DEF_TERMS = "IBNR, UPR, gross written premium, earned premium, loss ratio, combined ratio, Solvency II, SCR, MCR, own funds, best estimate, risk margin, technical provisions, IFRS 17, CSM, ORSA, reinsurance, retrocession, cedent, bordereaux, quota share, excess of loss, retention, ceding commission, inward business";
+const PN = (() => { const d = {topic: 0, custom: "", len: 2, warm: true, gloss: true, terms: DEF_TERMS}; try { const x = JSON.parse(localStorage.getItem(PN_LS) || "{}"); if (x && typeof x === "object") { if (Number.isInteger(x.topic) && x.topic >= -1 && x.topic < TOPICS.length) d.topic = x.topic; if (typeof x.custom === "string") d.custom = x.custom.slice(0, 300); if ([1, 2, 3].includes(x.len)) d.len = x.len; if (typeof x.warm === "boolean") d.warm = x.warm; if (typeof x.gloss === "boolean") d.gloss = x.gloss; if (typeof x.terms === "string") d.terms = x.terms.slice(0, 600); } } catch (e) {} return d; })();
 function pnSave() { try { localStorage.setItem(PN_LS, JSON.stringify(PN)); } catch (e) {} }
 let GROQ_MSG = "";
 function groqCfg() { try { const c = JSON.parse(localStorage.getItem(GROQ_LS) || "{}"); return c && typeof c === "object" ? c : {}; } catch (e) { return {}; } }
@@ -1254,6 +1257,14 @@ async function groqChat(sys, user, ms) {
 }
 /* a prompt full of hesitations nudges Whisper to keep the speaker's own "um"s and "uh"s */
 const STT_PROMPT = "Um, so, uh, I think the, er, results were, hmm, quite mixed.";
+/* Whisper reads at most 224 tokens of prompt: the glossary is capped well below that */
+function glossText() {
+  if (!PN.gloss) return "";
+  let t = PN.terms.replace(/\s+/g, " ").replace(/\s*,\s*/g, ", ").trim().replace(/^,|,$/g, "").trim();
+  if (t.length > 450) t = t.slice(0, 450).replace(/,[^,]*$/, "");
+  return t;
+}
+const sttPrompt = () => { const g = glossText(); return (g ? "Glossary: " + g + ". " : "") + STT_PROMPT; };
 /* word timings show where each pause fell; if Groq ever refuses them, transcripts carry on without */
 let STT_NOWORDS = false;
 async function groqHear(wav) {
@@ -1261,7 +1272,7 @@ async function groqHear(wav) {
   const send = words => {
     const fd = new FormData();
     fd.append("file", wav, "speech.wav"); fd.append("model", c.stt || "whisper-large-v3-turbo");
-    fd.append("response_format", "verbose_json"); fd.append("language", "en"); fd.append("temperature", "0"); fd.append("prompt", STT_PROMPT);
+    fd.append("response_format", "verbose_json"); fd.append("language", "en"); fd.append("temperature", "0"); fd.append("prompt", sttPrompt());
     if (words) { fd.append("timestamp_granularities[]", "word"); fd.append("timestamp_granularities[]", "segment"); }
     return groqFetch("/audio/transcriptions", {method: "POST", body: fd}, 30000);
   };
@@ -1271,7 +1282,7 @@ async function groqHear(wav) {
   const segs = Array.isArray(j.segments) ? j.segments : null, drop = segs ? segs.filter(x => x.no_speech_prob > .6 && x.avg_logprob < -.8) : [];
   const text = (segs ? segs.filter(x => !drop.includes(x)).map(x => x.text).join(" ") : (j.text || "")).replace(/\s+/g, " ").trim();
   /* Whisper sometimes "hears" these stock phrases in near-silence */
-  if (text === STT_PROMPT || /^(thanks? (you )?for watching[.!]*|subtitles by the amara\.org community\.?|you\.?)$/i.test(text)) return {text: "", words: []};
+  if (text === STT_PROMPT || text === sttPrompt() || /^glossary\b/i.test(text) || /^(thanks? (you )?for watching[.!]*|subtitles by the amara\.org community\.?|you\.?)$/i.test(text)) return {text: "", words: []};
   const words = (Array.isArray(j.words) ? j.words : []).filter(w => w && typeof w.start === "number" && typeof w.end === "number" && !drop.some(x => w.start >= x.start && w.end <= x.end))
     .map(w => ({w: String(w.word || "").trim(), s: w.start * 1000, e: w.end * 1000})).filter(w => w.w);
   return {text, words};
@@ -1493,8 +1504,56 @@ function aiErr(R, e) {
   if (c === "limit") R.limitUntil = performance.now() + 30000;
   else if (c === "badkey" || c === "nokey" || R.llmErrs >= 2) R.llmOff = true;
 }
+/* after an interruption the person who asked reacts, as in a real meeting: one short follow-up if the reply was vague,
+   otherwise a brief acknowledgement, then the floor goes back to the speaker */
+const ACKS = ["Thanks, that's clear. Please go on.", "Got it, thank you. Carry on.", "That helps, thanks. Back to you.", "Understood, thanks. Please continue."];
+const CUTS = ["Thanks, I think that answers it. Please carry on with your talk.", "Let's keep moving. Thank you, please go on."];
+const pick = a => a[Math.floor(Math.random() * a.length) % a.length];
+async function reactLine(R, pid, q, ans) {
+  const p = PBY[pid];
+  if (!ans || aiOff(R)) return {followup: false, line: ""};
+  try {
+    const j = await groqChat(sysPrompt(R), `${p.name} interrupted the talk to ask: “${q}”
+The speaker's reply (speech-to-text): """${tail(ans, 1600)}"""
+In a real meeting ${p.name} now reacts before letting the talk continue. If the reply was vague or left the point unanswered, ${p.name} asks one short follow-up question. Otherwise ${p.name} briefly acknowledges the reply in their own words and hands the floor back, in at most 20 words.
+Reply as {"followup": true or false, "line": "what ${p.name} says"}`, 9000);
+    aiOk(R);
+    return {followup: !!j && (j.followup === true || j.followup === "true"), line: cleanLine(j && j.line)};
+  } catch (e) { aiErr(R, e); return {followup: false, line: ""}; }
+}
+async function replyTurn(R, pid, maxMs) {
+  const ok = () => RUN === R && R.alive;
+  R.speaking = "you"; R.replying = true; R.status = "Reply to " + PBY[pid].name; renderLive();
+  const t = newTurn(R, "reply", pid);
+  const res = await recordTurn(R, {kind: "reply", turn: t, maxMs, pauseMs: 700, minSegMs: 6000, maxSegMs: 20000, endQuietMs: 2500});
+  R.replying = false;
+  if (!ok()) return null;
+  if (res.reason === "mic" || res.reason === "stalled" || res.reason === "ended") { if (!(await liveStall(R, res.reason))) return null; return {text: "", how: "back"}; }
+  await waitAll(t.segs.map(g => g.job), 6000);
+  return {text: turnText(t), how: res.reason === "finish" ? "back" : res.reason === "time" ? "time" : "quiet"};
+}
+async function sideExchange(R, pend) {
+  const ok = () => RUN === R && R.alive, p = PBY[pend.pid];
+  await panelSay(R, pend.pid, pend.line); if (!ok()) return false;
+  const r1 = await replyTurn(R, pend.pid, 45000); if (!r1) return false;
+  let say = "";
+  if (r1.how === "time") say = pick(CUTS);   /* still going after 45 s: they cut in, as people do */
+  else if (r1.how === "back") say = pick(ACKS);   /* he tapped Back to my talk */
+  else {
+    R.speaking = pend.pid; R.status = p.name + " is considering your reply…"; renderLive();
+    const j = await reactLine(R, pend.pid, pend.line, r1.text); if (!ok()) return false;
+    if (j.followup && j.line) {
+      R.intFollow = (R.intFollow || 0) + 1; R.qs.push(j.line);
+      await panelSay(R, pend.pid, j.line); if (!ok()) return false;
+      const r2 = await replyTurn(R, pend.pid, 40000); if (!r2) return false;
+      say = r2.how === "time" ? pick(CUTS) : pick(ACKS);
+    } else say = j.line || pick(ACKS);
+  }
+  await panelSay(R, pend.pid, say);
+  return ok();
+}
 function maybeInterject(R) {
-  if (R.phase !== "talk" || R.speaking !== "you" || R.pending || R.asking || R.interj >= 2 || aiOff(R)) return;
+  if (R.phase !== "talk" || R.speaking !== "you" || R.inSide || R.pending || R.asking || R.interj >= 2 || aiOff(R)) return;
   const now = performance.now();
   if (now - R.talkStart < 25000 || now - R.lastInterj < 40000 || Math.random() > .65) return;
   const text = talkText(R); if (text.split(" ").length < 25) return;
@@ -1505,7 +1564,7 @@ Talk so far (speech-to-text):
 Would one panel member naturally interrupt right now, for example to clarify something unclear, ask about a number or challenge a claim? Only interrupt when there is a clear reason.
 Reply as {"interrupt": true or false, "speaker": "Sophie", "Anna" or "James", "line": "what they say"}`, 9000).then(j => {
     R.asking = false; aiOk(R);
-    if (!(RUN === R && R.alive && R.phase === "talk")) return;
+    if (!(RUN === R && R.alive && R.phase === "talk") || R.inSide) return;
     const line = cleanLine(j && j.line), who = PANEL.find(p => j && typeof j.speaker === "string" && j.speaker.toLowerCase().includes(p.name.toLowerCase()));
     if (j && (j.interrupt === true || j.interrupt === "true") && line) R.pending = {pid: who ? who.id : "sophie", line};
   }, e => { R.asking = false; aiErr(R, e); });
@@ -1590,12 +1649,9 @@ async function runLive(R) {
     if (!ok()) return;
     if (res.reason === "interject" && R.pending) {
       const pend = R.pending, held = performance.now(); R.pending = null; R.interj++; R.lastInterj = held; R.heldAt = held;
-      await panelSay(R, pend.pid, pend.line); if (!ok()) return;
-      R.speaking = "you"; R.status = "Reply, then carry on with your talk"; renderLive();
-      const rr = await recordTurn(R, {kind: "reply", turn: newTurn(R, "reply", pend.pid), maxMs: 60000, pauseMs: 700, minSegMs: 6000, maxSegMs: 20000, endQuietMs: 2500});
-      if (!ok()) return;
-      R.talkStart += performance.now() - held; R.heldAt = 0;
-      if (rr.reason === "mic" || rr.reason === "stalled" || rr.reason === "ended") { if (!(await liveStall(R, rr.reason))) return; }
+      R.inSide = true; const back = await sideExchange(R, pend); R.inSide = false; R.pending = null;
+      if (!back || !ok()) return;
+      R.talkStart += performance.now() - held; R.heldAt = 0; R.lastInterj = performance.now();
       continue;
     }
     if (res.reason === "mic" || res.reason === "stalled" || res.reason === "ended") { if (!(await liveStall(R, res.reason))) return; continue; }
@@ -1637,7 +1693,7 @@ function startLiveFlow() {
 function startLive(cfg, warm) {
   micCtx();
   if (LISTEN && LISTEN.stop) LISTEN.stop();
-  const R = {kind: "live", title: "Live panel", alive: true, topic: cfg.topic, say: cfg.say || "", name: (S.name || "").trim(), voices: panelVoices(), phase: "intro", status: "", speaking: "", vad: "loudness", turns: [], jobs: [], talkMs: cfg.len * 60000, talkStart: 0, interj: 0, lastInterj: 0, pending: null, asking: false, qs: [], asked: 0, follow: 0, f0: [], warm, t0: Date.now()};
+  const R = {kind: "live", title: "Live panel", alive: true, topic: cfg.topic, say: cfg.say || "", name: (S.name || "").trim(), voices: panelVoices(), phase: "intro", status: "", speaking: "", vad: "loudness", gloss: !!glossText(), turns: [], jobs: [], talkMs: cfg.len * 60000, talkStart: 0, interj: 0, lastInterj: 0, pending: null, asking: false, qs: [], asked: 0, follow: 0, f0: [], warm, t0: Date.now()};
   RUN = R; openFlow("Live panel", null); renderLive();
   try { if (navigator.wakeLock) navigator.wakeLock.request("screen").then(l => { R.wake = l; }, () => {}); } catch (e) {}
   runLive(R).catch(err => { if (RUN === R) { R.speaking = ""; R.status = "Something went wrong. End the session and try again."; renderLive(); console.error(err); } });
@@ -1683,14 +1739,14 @@ function capsHTML(R) {
   return R.turns.slice(-12).map(t => {
     if (t.who !== "you") return `<div class="cap"><b>${esc(PBY[t.who].name)} · ${esc(PBY[t.who].role)}</b>${esc(t.text)}</div>`;
     const x = turnText(t), pend = t.segs.some(s => s.text == null);
-    return x || pend ? `<div class="cap you"><b>You${t.kind === "talk" ? "" : " · answer"}</b>${esc(x)}${pend ? `<span class="pend"> …</span>` : ""}</div>` : "";
+    return x || pend ? `<div class="cap you"><b>You${t.kind === "talk" ? "" : t.kind === "reply" ? " · reply" : " · answer"}</b>${esc(x)}${pend ? `<span class="pend"> …</span>` : ""}</div>` : "";
   }).join("") || `<p class="small mut">What everyone says appears here.</p>`;
 }
 function renderLive() {
   const R = RUN; if (!R || R.kind !== "live") return;
   const you = R.speaking === "you", lab = {intro: "Opening", talk: "Your talk", qa: "Questions"}[R.phase] || "", warn = liveWarn(R);
   const btn = R.resume ? `<button class="btn pri" data-act="live-resume">Continue</button>`
-    : you ? `<button class="btn pri" data-act="live-finish">${R.phase === "talk" && !/Reply/.test(R.status) ? "I’ve finished my talk" : "Done answering"}</button>` : "";
+    : you ? `<button class="btn pri" data-act="live-finish">${R.replying ? "Back to my talk" : R.phase === "talk" ? "I’ve finished my talk" : "Done answering"}</button>` : "";
   const said = R.turns.some(t => t.who === "you" && t.segs.length), key = [lab, R.speaking, R.status, btn, warn, said, R.ending].join("|");
   const caps = $("#liveCaps");
   if (caps && R.key === key) { caps.innerHTML = capsHTML(R); caps.scrollTop = caps.scrollHeight; liveTick(R); return; }
@@ -1730,12 +1786,50 @@ function pauseStats(talk) {
   const after = Object.entries(mid).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `“${k}”${v > 1 ? " ×" + v : ""}`).join(", ");
   return {n: lens.length, avg: lens.length ? lens.reduce((a, b) => a + b, 0) / lens.length / 1000 : null, long: lens.filter(d => d >= 1500).length, located, mid: nMid, comma: nComma, end: nEnd, after};
 }
+/* "um"/"uh": where each one falls (sentence start, right after a small word like "the", elsewhere mid-sentence),
+   and repeated words or restarts ("the, the", "as I, as I"), from the transcript */
+const FILLER_W = /^(u+m+|u+h+|e+r+m*|a+h+|h+m+|mm+)$/;
+const SMALL_W = new Set("the a an of to in on at for with from by about into onto over under our my your their his her its this these those that is are was were be been being will would can could should shall may might must have has had do does did not very more most some any each every which who whose than as".split(" "));
+const OPEN_W = new Set("so well okay ok right alright yeah yes and but now".split(" "));
+const OK_TWICE = new Set("that had very no bye really".split(" "));
+const nw = w => w.toLowerCase().replace(/’/g, "'").replace(/[^a-z0-9'-]/g, "").replace(/^'+|'+$/g, "");
+const endsSentence = tok => /[.!?…]["”’)\]]*$/.test(tok);
+function speechHabits(texts) {
+  let start = 0, small = 0, mid = 0, nRep = 0; const after = {}, reps = {};
+  for (const text of texts) {
+    let prev = null, prevAtStart = true; const words = [];
+    for (const tok of text.split(/\s+/)) {
+      const w = nw(tok); if (!w) continue;
+      if (FILLER_W.test(w)) {
+        if (!prev || endsSentence(prev) || (OPEN_W.has(nw(prev)) && prevAtStart)) start++;
+        else if (SMALL_W.has(nw(prev))) { small++; const k = nw(prev); after[k] = (after[k] || 0) + 1; }
+        else mid++;
+        continue;
+      }
+      prevAtStart = !prev || endsSentence(prev); prev = tok; words.push(w);
+    }
+    for (let i = 0; i < words.length;) {
+      let hit = 0;
+      for (const n of [1, 2, 3]) {
+        if (i + 2 * n > words.length) continue;
+        let same = true; for (let k = 0; k < n; k++) if (words[i + k] !== words[i + n + k]) { same = false; break; }
+        if (same && !(n === 1 && OK_TWICE.has(words[i]))) { hit = n; break; }
+      }
+      if (hit) { const ph = words.slice(i, i + hit).join(" ").replace(/\bi\b/g, "I"); reps[ph] = (reps[ph] || 0) + 1; nRep++; i += hit; } else i++;
+    }
+  }
+  const top = (o, n) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `“${k}”${v > 1 ? " ×" + v : ""}`).join(", ");
+  return {start, small, mid, after: top(after, 3), reps: nRep, repTop: top(reps, 3)};
+}
 function liveMetrics(R) {
   const mine = R.turns.filter(t => t.who === "you"), talk = mine.filter(t => t.kind === "talk"), ans = mine.filter(t => t.kind !== "talk");
   const join = ts => ts.map(turnText).filter(Boolean).join(" "), tt = join(talk), at = join(ans), all = (tt + " " + at).trim();
   const wc = s => (s.match(/[A-Za-z][A-Za-z’'-]*/g) || []).length;
   const talkMs = talk.reduce((a, t) => a + (t.ms || 0), 0), ansMs = ans.reduce((a, t) => a + (t.ms || 0), 0);
-  const fil = (all.match(/\b(u+m+|u+h+|e+r+m+|er|a+h+|h+m+)\b/gi) || []).concat(all.match(/\byou know\b/gi) || []);
+  const filOf = x => (x.match(/\b(u+m+|u+h+|e+r+m+|er|a+h+|h+m+)\b/gi) || []).concat(x.match(/\byou know\b/gi) || []);
+  const fil = filOf(all), spOf = ts => ts.reduce((a, t) => a + (t.speechMs || 0), 0), rate = (n, ms) => ms > 15000 ? n / (ms / 60000) : null;
+  const habits = speechHabits(mine.map(turnText).filter(Boolean));
+  const qa = ans.filter(t => t.kind === "answer" && turnText(t)), rp = ans.filter(t => t.kind === "reply" && turnText(t));
   const hed = all.match(/\b(I think|maybe|perhaps|sort of|kind of|I guess|probably|I believe|a little bit)\b/gi) || [];
   const tally = arr => { const o = {}; for (const w of arr) { const k = w.toLowerCase(); o[k] = (o[k] || 0) + 1; } return Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ×${v}`).join(", "); };
   let pitch = null;
@@ -1743,7 +1837,9 @@ function liveMetrics(R) {
   const answered = ans.filter(t => turnText(t)).length, tw = wc(tt), sp = talk.reduce((a, t) => a + (t.speechMs || 0), 0), ps = pauseStats(talk);
   return {talkMs, talkWords: tw, wpm: talkMs > 15000 && tw ? Math.round(tw / (talkMs / 60000)) : null, speechMs: sp, ratio: talkMs > 10000 && sp ? sp / talkMs : null, art: sp > 10000 && tw ? Math.round(tw / (sp / 60000)) : null,
     pauses: ps.long, pauseN: ps.n, pauseAvg: ps.avg, located: ps.located, mid: ps.mid, comma: ps.comma, end: ps.end, midAfter: ps.after, vad: R.vad === "silero" && !R.vadBroken ? "silero" : "loudness",
-    ansMs, avgAns: answered ? Math.round(ansMs / answered / 1000) : null, fillers: fil.length, fillerList: tally(fil), hedges: hed.length, hedgeList: tally(hed), pitch, interj: R.interj, asked: R.asked, follow: R.follow, lost: R.sttLost || 0};
+    ansMs, avgAns: qa.length ? Math.round(qa.reduce((a, t) => a + t.ms, 0) / qa.length / 1000) : null, avgReply: rp.length ? Math.round(rp.reduce((a, t) => a + t.ms, 0) / rp.length / 1000) : null,
+    fillers: fil.length, fillerList: tally(fil), fpmTalk: rate(filOf(tt).length, spOf(talk)), fpmAns: rate(filOf(at).length, spOf(ans)), habits,
+    hedges: hed.length, hedgeList: tally(hed), pitch, interj: R.interj, intFollow: R.intFollow || 0, asked: R.asked, follow: R.follow, lost: R.sttLost || 0, gloss: R.gloss};
 }
 function liveSummary(R, m) {
   const d = new Date(R.t0), L = [];
@@ -1758,10 +1854,15 @@ function liveSummary(R, m) {
   L.push(`- Silent pauses of 0.4 s or more during the talk: ${m.pauseN}${m.pauseN ? `, averaging ${m.pauseAvg.toFixed(1)} s` : ""}; ${m.pauses} longer than 1.5 s`);
   if (m.located && m.pauseN) L.push(`- Where those pauses fell: ${m.mid} mid-sentence${m.mid && m.midAfter ? ` (most often after ${m.midAfter})` : ""}, ${m.comma} at a comma, ${m.end} at the end of a sentence`);
   L.push(`- Speech detector: ${m.vad === "silero" ? "Silero neural network on the phone (reliable in background noise)" : "loudness-based (less reliable in a noisy room)"}`);
-  L.push(`- Filler words: ${m.fillers}${m.fillerList ? ` (${m.fillerList})` : ""}`);
+  const per = [m.fpmTalk != null ? `${m.fpmTalk.toFixed(1)} a minute while presenting` : "", m.fpmAns != null ? `${m.fpmAns.toFixed(1)} a minute while answering` : ""].filter(Boolean).join(", ");
+  L.push(`- Filler words: ${m.fillers}${m.fillerList ? ` (${m.fillerList})` : ""}${per ? `: ${per}` : ""}`);
+  const h = m.habits;
+  if (h.start + h.small + h.mid) L.push(`- Where the um/uh fell: ${h.start} at the start of a sentence, ${h.small} right after a small word${h.after ? ` (${h.after})` : ""}, ${h.mid} elsewhere mid-sentence`);
+  L.push(`- Repeated words or restarts: ${h.reps}${h.repTop ? ` (${h.repTop})` : ""}`);
   L.push(`- Hedges: ${m.hedges}${m.hedgeList ? ` (${m.hedgeList})` : ""}`);
   L.push(`- Pitch range, 10th to 90th percentile: ${m.pitch == null ? "not measured" : m.pitch.toFixed(1) + " semitones"}`);
-  L.push(`- Interruptions: ${m.interj}; questions: ${m.asked}; follow-ups: ${m.follow}${m.avgAns ? `; average answer ${m.avgAns} s` : ""}`);
+  L.push(`- Interruptions: ${m.interj}${m.intFollow ? ` (${m.intFollow} followed up)` : ""}; questions: ${m.asked}; follow-ups: ${m.follow}${m.avgAns ? `; average answer ${m.avgAns} s` : ""}${m.avgReply ? `; average reply to an interruption ${m.avgReply} s` : ""}`);
+  if (m.gloss) L.push("- The transcriber was given a list of work terms, so their pronunciation can't be judged from this transcript.");
   if (R.warm && R.warm.n) { const miss = (R.warm.log || []).filter(x => !x.ok); L.push(`- Accent warm-up: ${R.warm.k} of ${R.warm.n} words heard as meant${miss.length ? "; slips: " + miss.map(x => `${x.word} → “${x.heard}”`).join(", ") : ""}`); }
   const pats = patterns().slice(0, 4).map(p => p.note || patText(p.c, p.dir));
   if (pats.length) L.push("- Accent patterns from my practice history: " + pats.join("; "));
@@ -1769,7 +1870,7 @@ function liveSummary(R, m) {
   L.push("", "TRANSCRIPT (automatic speech-to-text; may contain recognition errors)");
   for (const t of R.turns) {
     if (t.who !== "you") L.push(`${PBY[t.who].name} (${PBY[t.who].role}): ${t.text}`);
-    else { const x = turnText(t); if (x) L.push(`Me${t.kind === "talk" ? "" : " (answer)"}: ${x}`); }
+    else { const x = turnText(t); if (x) L.push(`Me${t.kind === "talk" ? "" : t.kind === "reply" ? " (reply to the interruption)" : " (answer)"}: ${x}`); }
   }
   L.push("", "Please act as my speaking coach. I'm practising English for executive meetings. Using the measurements and the transcript (treat odd words as possible recognition errors unless they form a pattern):");
   L.push("1. Score clarity, structure, delivery, language and Q&A handling from 1 to 5, each with one piece of evidence.");
@@ -1783,7 +1884,7 @@ function finishLive(R) {
   R.alive = false; parkMic();
   const m = liveMetrics(R), text = liveSummary(R, m);
   try { localStorage.setItem(LAST_LS, JSON.stringify({t: Date.now(), topic: R.topic, text})); } catch (e) {}
-  S.live.push({t: Date.now(), topic: R.topic.slice(0, 80), wpm: m.wpm, art: m.art, ratio: m.ratio == null ? null : Math.round(m.ratio * 100), fillers: m.fillers, hedges: m.hedges, pauses: m.pauses, mid: m.located ? m.mid : null, pitch: m.pitch == null ? null : +m.pitch.toFixed(1)});
+  S.live.push({t: Date.now(), topic: R.topic.slice(0, 80), wpm: m.wpm, art: m.art, ratio: m.ratio == null ? null : Math.round(m.ratio * 100), fillers: m.fillers, fpm: m.fpmTalk == null ? null : +m.fpmTalk.toFixed(1), reps: m.habits.reps, hedges: m.hedges, pauses: m.pauses, mid: m.located ? m.mid : null, pitch: m.pitch == null ? null : +m.pitch.toFixed(1)});
   if (S.live.length > 30) S.live.splice(0, S.live.length - 30);
   logSession("live", [], null, null); save(); flush();
   RUN = {kind: "livedone", title: "Session summary", m, text, topic: R.topic};
@@ -1793,7 +1894,7 @@ function renderLiveDone() {
   const R = RUN, m = R.m, tile = (v, l) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`;
   $("#fbody").innerHTML = `<div class="intro"><p class="kick">Session complete · ${esc(R.topic)}</p>
 <h1>${esc(`${mmss(m.talkMs)} talk, ${m.asked + m.follow} questions and ${m.interj} ${m.interj === 1 ? "interruption" : "interruptions"} handled`)}</h1>
-<div class="stats two">${tile(m.wpm == null ? "–" : m.wpm, "words per minute overall (130–160 is a comfortable pace)")}${tile(m.art == null ? "–" : m.art, "words per minute while actually speaking, pauses left out")}${tile(m.ratio == null ? "–" : Math.round(m.ratio * 100) + "%", "of your talk time spent speaking")}${m.located ? tile(m.mid, "pauses in mid-sentence (pausing between sentences sounds surer)") : tile(m.pauses, "pauses over 1.5 seconds")}${tile(m.fillers, "filler words (um, uh, you know)")}${tile(m.hedges, "hedges (I think, maybe…)")}${tile(m.pitch == null ? "–" : m.pitch.toFixed(1), "semitones of pitch range")}${tile(m.avgAns == null ? "–" : m.avgAns + " s", "average answer length")}</div>
+<div class="stats two">${tile(m.wpm == null ? "–" : m.wpm, "words per minute overall (130–160 is a comfortable pace)")}${tile(m.art == null ? "–" : m.art, "words per minute while actually speaking, pauses left out")}${tile(m.ratio == null ? "–" : Math.round(m.ratio * 100) + "%", "of your talk time spent speaking")}${m.located ? tile(m.mid, "pauses in mid-sentence (pausing between sentences sounds surer)") : tile(m.pauses, "pauses over 1.5 seconds")}${tile(m.fpmTalk == null ? "–" : m.fpmTalk.toFixed(1), "um/uh a minute while presenting")}${tile(m.fpmAns == null ? "–" : m.fpmAns.toFixed(1), "um/uh a minute while answering")}${tile(m.habits.reps, "repeated words or restarts (“the, the”)")}${tile(m.hedges, "hedges (I think, maybe…)")}${tile(m.pitch == null ? "–" : m.pitch.toFixed(1), "semitones of pitch range")}${tile(m.avgAns == null ? "–" : m.avgAns + " s", "average answer to a question")}</div>
 <h2>Get the full analysis</h2>
 <p class="lede">Copy the summary and paste it into your Claude chat. It holds the transcript, your measurements and the instructions for the analysis.</p>
 <button class="btn pri wide" data-act="live-copy">Copy summary for Claude</button>
@@ -1835,11 +1936,13 @@ ${PN.topic === -1 ? `<p><label class="lbl" for="customTopic">Your topic</label><
 <div class="seg" role="group" aria-label="Talk length">${[1, 2, 3].map(n => `<button data-act="talklen" data-n="${n}" aria-pressed="${PN.len === n}">${n} min</button>`).join("")}</div>
 <p class="small mut">A light next to the clock turns green at half time, amber at three quarters and red for the last tenth.</p>
 ${EAR ? `<label class="check"><input type="checkbox" id="warmChk"${PN.warm ? " checked" : ""}>Start with a 2-minute accent warm-up</label>` : ""}
+<label class="check"><input type="checkbox" id="glossChk"${PN.gloss ? " checked" : ""}>Help the transcriber with my work terms</label>
+${PN.gloss ? `<details class="terms"><summary>Edit the list of terms</summary><textarea id="glossTxt" rows="4" aria-label="Work terms, separated by commas">${esc(PN.terms)}</textarea><p class="small mut">Terms on this list come out spelled right even if you mispronounce them, so switch this off now and then to test them.</p></details>` : ""}
 <p class="small mut">${has ? "Groq key: saved on this phone. " : ""}${esc(vadNote())}</p>
 <p class="small mut">Your speech is sent to Groq to be transcribed. Keep confidential figures out of practice talks. Keep the app open during the session.</p>
 <button class="btn pri wide" data-act="live-start">${ic("mic")}Start the session</button>
 ${last ? `<div class="again"><button class="btn" data-act="live-copy">Copy the last summary</button><span>${esc(ago(last.t))} · ${esc(String(last.topic || "").slice(0, 60))}</span></div>` : ""}
-${S.live.length ? `<h2>Your recent sessions</h2><ul class="hist">${S.live.slice(-5).reverse().map(x => `<li><b>${esc(String(x.topic || "").slice(0, 70))}</b><span>${esc(ago(x.t))} · ${x.wpm == null ? "pace not measured" : esc(x.wpm) + " words a minute"} · ${esc(x.fillers)} ${x.fillers === 1 ? "filler" : "fillers"} · ${x.mid != null ? `${esc(x.mid)} mid-sentence ${x.mid === 1 ? "pause" : "pauses"}` : `${esc(x.pauses)} long ${x.pauses === 1 ? "pause" : "pauses"}`}</span></li>`).join("")}</ul>` : ""}`;
+${S.live.length ? `<h2>Your recent sessions</h2><ul class="hist">${S.live.slice(-5).reverse().map(x => `<li><b>${esc(String(x.topic || "").slice(0, 70))}</b><span>${esc(ago(x.t))} · ${x.wpm == null ? "pace not measured" : esc(x.wpm) + " words a minute"} · ${x.fpm != null ? `${esc(x.fpm)} um/uh a minute` : `${esc(x.fillers)} ${x.fillers === 1 ? "filler" : "fillers"}`} · ${x.mid != null ? `${esc(x.mid)} mid-sentence ${x.mid === 1 ? "pause" : "pauses"}` : `${esc(x.pauses)} long ${x.pauses === 1 ? "pause" : "pauses"}`}</span></li>`).join("")}</ul>` : ""}`;
 }
 
 /* ---------- small helpers ---------- */
@@ -1948,9 +2051,11 @@ document.addEventListener("change", e => {
   else if (t.id === "rate") save();
   else if (t.id === "myName") { S.name = t.value.trim().slice(0, 40); save(); }
   else if (t.id === "warmChk") { PN.warm = t.checked; pnSave(); }
+  else if (t.id === "glossChk") { PN.gloss = t.checked; pnSave(); renderPanel(); }
+  else if (t.id === "glossTxt") pnSave();
   else if (t.id === "customTopic") pnSave();
 });
-document.addEventListener("input", e => { const t = e.target; if (t.id === "customTopic") PN.custom = t.value.slice(0, 300); else if (t.id === "myName") S.name = t.value.trim().slice(0, 40); });
+document.addEventListener("input", e => { const t = e.target; if (t.id === "glossTxt") PN.terms = t.value.slice(0, 600); else if (t.id === "customTopic") PN.custom = t.value.slice(0, 300); else if (t.id === "myName") S.name = t.value.trim().slice(0, 40); });
 document.addEventListener("input", e => { if (e.target.id === "rate") { S.rate = clamp(+e.target.value, .6, 1.1); const o = $("#rateOut"); if (o) o.textContent = S.rate.toFixed(2) + "×"; } });
 window.addEventListener("resize", () => { if ($("#voiceCv")) drawContour(); });
 window.addEventListener("pagehide", flush);
@@ -1983,7 +2088,7 @@ loadVoices();
 if (SS) { const f = () => { loadVoices(); renderSettings(); }; if (SS.addEventListener) SS.addEventListener("voiceschanged", f); else SS.onvoiceschanged = f; }
 renderAll(); show("today");
 initCaps(0);
-if (/[?&]debug\b/.test(location.search)) window.__ac = {VAD, loadVad, sileroStream, resampler, pcmStore, pauseStats, liveMetrics};
+if (/[?&]debug\b/.test(location.search)) window.__ac = {VAD, loadVad, sileroStream, resampler, pcmStore, pauseStats, liveMetrics, speechHabits, sttPrompt};
 })();
 </script>
 </body>
